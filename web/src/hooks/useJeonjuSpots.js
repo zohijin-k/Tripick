@@ -4,7 +4,7 @@ import jeonjuSpots from '../data/jeonjuSpots';
 
 /**
  * 전주 관광지 목록을 반환하는 훅.
- * TourAPI 호출 성공 시 실시간 데이터를, 실패 또는 키 미설정 시 mock fallback을 사용.
+ * TourAPI 호출 성공 시 실시간 데이터를, 실패 또는 서버 주소 미설정 시 mock fallback을 사용.
  *
  * @returns {{ spots: Array, loading: boolean, source: 'api'|'mock'|'loading' }}
  */
@@ -24,7 +24,7 @@ export function useJeonjuSpots() {
           setSpots(apiSpots);
           setSource('api');
         } else {
-          // null (키 없음) 또는 빈 배열 → mock fallback
+          // null (서버 주소 없음) 또는 빈 배열 → mock fallback
           setSpots(jeonjuSpots);
           setSource('mock');
         }

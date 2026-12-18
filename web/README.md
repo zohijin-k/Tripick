@@ -200,7 +200,7 @@ src
 ```bash
 git clone https://github.com/zohijin-k/tripick.git
 
-cd tripick
+cd tripick/web
 
 npm install
 
@@ -216,12 +216,12 @@ npm run dev
 `.env`
 
 ```
-VITE_TOUR_API_KEY=YOUR_TOUR_API_KEY
+VITE_API_BASE_URL=http://localhost:3000/api
 
 VITE_KAKAO_MAP_KEY=YOUR_KAKAO_JS_KEY
 ```
 
-`.env`는 GitHub에 업로드하지 않습니다.
+TourAPI 인증키는 `backend/.env`의 `TOUR_API_KEY`에만 설정하세요. 웹에는 공개 가능한 백엔드 주소만 입력합니다. 주소가 비어 있거나 서버 연결에 실패하면 내장 데이터를 표시합니다. 지도에는 웹 도메인을 등록한 JavaScript 키를 사용하세요.
 
 ---
 

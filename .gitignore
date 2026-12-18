@@ -20,6 +20,8 @@ web/.vite
 
 # env — API 키가 포함되므로 절대 커밋 금지
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 web/.env

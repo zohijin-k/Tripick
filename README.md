@@ -98,6 +98,8 @@ cp .env.example .env
 npm run dev   # http://localhost:5173
 ```
 
+웹에서 관광지를 조회하려면 `web/.env`의 `VITE_API_BASE_URL`에 `/api`까지 포함한 백엔드 주소를 입력하세요. 비워 두면 내장 데이터를 사용합니다. TourAPI 키는 서버 환경변수에만 설정합니다.
+
 ## 패키지별 문서
 
 | 패키지 | 상태 | 기술 스택 | 문서 |
