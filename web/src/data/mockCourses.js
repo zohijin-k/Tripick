@@ -1,22 +1,6 @@
-const createImage = (title, accent, subAccent) =>
-  `data:image/svg+xml;utf8,${encodeURIComponent(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-      <defs>
-        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="${accent}" />
-          <stop offset="100%" stop-color="${subAccent}" />
-        </linearGradient>
-      </defs>
-      <rect width="1200" height="800" fill="url(#bg)" />
-      <circle cx="980" cy="180" r="140" fill="rgba(255,255,255,0.18)" />
-      <circle cx="210" cy="620" r="180" fill="rgba(255,255,255,0.12)" />
-      <text x="70" y="150" font-size="42" font-family="Arial, sans-serif" fill="white" opacity="0.88">TRIPICK JEONJU</text>
-      <text x="70" y="320" font-size="92" font-weight="700" font-family="Arial, sans-serif" fill="white">${title}</text>
-      <text x="70" y="405" font-size="34" font-family="Arial, sans-serif" fill="white" opacity="0.9">Verified Local Course</text>
-      <rect x="70" y="470" width="420" height="10" rx="5" fill="rgba(255,255,255,0.28)" />
-      <rect x="70" y="470" width="280" height="10" rx="5" fill="white" />
-    </svg>
-  `)}`;
+import { coverArt } from '../utils/coverArt';
+
+const createImage = (seed, accent, subAccent) => coverArt(accent, subAccent, seed);
 
 const mockCourses = [
   {

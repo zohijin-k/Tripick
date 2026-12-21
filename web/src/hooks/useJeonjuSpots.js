@@ -2,47 +2,55 @@ import { useEffect, useState } from 'react';
 import { fetchJeonjuSpots } from '../api/tourApi';
 import jeonjuSpots from '../data/jeonjuSpots';
 
+// 페이지를 오갈 때마다 다시 요청하지 않도록 세션 동안 결과를 모듈 단위로 캐시합니다.
+let cached = null; // { spots, source }
+let inflight = null;
+
+function loadSpots() {
+  if (cached) return Promise.resolve(cached);
+  if (!inflight) {
+    inflight = fetchJeonjuSpots()
+      .then((apiSpots) =>
+        Array.isArray(apiSpots) && apiSpots.length > 0
+          ? { spots: apiSpots, source: 'api' }
+          : { spots: jeonjuSpots, source: 'mock' }, // 서버 주소 없음 또는 빈 응답
+      )
+      .catch((err) => {
+        if (import.meta.env.DEV) console.warn('[TourAPI] Falling back to mock data:', err?.message);
+        return { spots: jeonjuSpots, source: 'mock' };
+      })
+      .then((result) => {
+        cached = result;
+        inflight = null;
+        return result;
+      });
+  }
+  return inflight;
+}
+
+/** 테스트용 캐시 초기화 */
+export function resetJeonjuSpotsCache() {
+  cached = null;
+  inflight = null;
+}
+
 /**
- * 전주 관광지 목록을 반환하는 훅.
- * TourAPI 호출 성공 시 실시간 데이터를, 실패 또는 서버 주소 미설정 시 mock fallback을 사용.
- *
+ * 전주 관광지 목록. 백엔드(TourAPI) 응답이 있으면 실데이터, 실패·타임아웃·미설정이면 내장 데이터.
  * @returns {{ spots: Array, loading: boolean, source: 'api'|'mock'|'loading' }}
  */
 export function useJeonjuSpots() {
-  const [spots, setSpots] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [source, setSource] = useState('loading');
+  const [state, setState] = useState(() => cached ?? { spots: [], source: 'loading' });
 
   useEffect(() => {
-    let cancelled = false;
-
-    fetchJeonjuSpots()
-      .then((apiSpots) => {
-        if (cancelled) return;
-
-        if (Array.isArray(apiSpots) && apiSpots.length > 0) {
-          setSpots(apiSpots);
-          setSource('api');
-        } else {
-          // null (서버 주소 없음) 또는 빈 배열 → mock fallback
-          setSpots(jeonjuSpots);
-          setSource('mock');
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.warn('[TourAPI] Falling back to mock data:', err.message);
-        setSpots(jeonjuSpots);
-        setSource('mock');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    if (cached) return undefined;
+    let active = true;
+    loadSpots().then((result) => {
+      if (active) setState(result);
+    });
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, []);
 
-  return { spots, loading, source };
+  return { spots: state.spots, loading: state.source === 'loading', source: state.source };
 }

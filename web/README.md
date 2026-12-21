@@ -209,6 +209,18 @@ cp .env.example .env
 npm run dev
 ```
 
+품질 확인:
+
+```bash
+npm run lint   # ESLint (react-hooks, jsx-a11y)
+npm test       # Vitest — 점수·신뢰도·지표 산식이 앱(app/src/utils)과 같은 값을 내는지 검증
+npm run build
+```
+
+> 점수 산식(`src/utils/score.js`, `trustScore.js`, `courseMetrics.js`, `routePlanner.js`)은 앱의 `app/src/utils/*.ts`를 그대로 옮긴 것입니다. 한쪽을 바꾸면 다른 쪽과 테스트 기대값도 함께 수정하세요.
+>
+> Vercel 배포 시 `vercel.json`이 `/courses/:id`, `/trace/:id` 같은 딥링크를 `index.html`로 돌려 404를 막습니다.
+
 ---
 
 # 🔑 환경변수
