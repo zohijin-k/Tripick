@@ -533,7 +533,13 @@ test('코스 조회자는 사람 단위로 한 번만 세고, 제작자 본인�
   assert.deepEqual((await view(viewer)).body, { recorded: true }, '다시 봐도 오류 없이 1명으로 유지');
   await view(other);
 
-  assert.equal((await call(`/courses/${id}`)).body.viewerCount, 2);
+  const detail = (await call(`/courses/${id}`)).body;
+  assert.equal(detail.viewerCount, 2);
+  const emptyId = randomUUID();
+  await saveCourse(owner, coursePayload(emptyId)); // invalidate the list cache
+  const list = (await call('/courses')).body;
+  assert.deepEqual(list.find(course => course.id === id), detail);
+  assert.equal(list.find(course => course.id === emptyId).viewerCount, 0);
   assert.equal((await call(`/courses/${id}/views`, { method: 'POST' })).status, 401, '로그인 없이는 기록하지 않는다');
   assert.equal((await call(`/courses/${randomUUID()}/views`, { method: 'POST', token: viewer })).status, 404);
 });
