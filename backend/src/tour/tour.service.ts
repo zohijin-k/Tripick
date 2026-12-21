@@ -20,6 +20,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const SPOTS_CACHE_TTL_MS = 6 * HOUR_MS;
 const FESTIVALS_CACHE_TTL_MS = HOUR_MS;
 const FESTIVALS_CACHE_KEY = 'festivals:jeonju';
+/** 전북 1년치 축제는 수백 건이라 100건씩 최대 5페이지까지 읽는다. */
+const FESTIVAL_PAGE_SIZE = 100;
+const FESTIVAL_MAX_PAGES = 5;
 
 export interface JeonjuSpotsResult {
   source: 'tourapi';
@@ -48,10 +51,19 @@ export function formatYyyymmdd(date: Date): string {
   return KST_DATE.format(date).replace(/-/g, '');
 }
 
-/** 축제 원본을 오늘(YYYYMMDD) 기준으로 거르고 정렬한다: 끝나지 않은 전주 행사, 진행 중 우선·시작일 순, 최대 10개 */
+const MAX_FESTIVALS = 10;
+/** 진행·예정 행사가 없을 때 대신 보여주는 지난 행사임을 제목에 표시한다 (앱 카드는 연도 없이 월.일만 보여준다). */
+export const ENDED_FESTIVAL_PREFIX = '지난 행사 · ';
+
+/**
+ * 축제 원본을 오늘(YYYYMMDD) 기준으로 거르고 정렬한다.
+ * - 끝나지 않은 전주 행사: 진행 중 우선·시작일 순, 최대 10개
+ * - 그런 행사가 하나도 없으면(비수기) 최근에 끝난 전주 행사를 종료일 역순으로 보여주되,
+ *   제목 앞에 '지난 행사 · '를 붙여 지금 열리는 행사로 오해하지 않게 한다.
+ */
 export function toJeonjuFestivals(items: TourApiFestivalRawItem[], today: string): JeonjuFestival[] {
-  return items
-    .filter((item) => item?.contentid && item.title && item.eventenddate && item.eventenddate >= today)
+  const jeonju = items
+    .filter((item) => item?.contentid && item.title && item.eventenddate)
     .filter((item) => (item.addr1 ?? '').includes('전주') || (item.title ?? '').includes('전주'))
     .map((item) => {
       const lat = parseFloat(item.mapy ?? '');
@@ -68,14 +80,24 @@ export function toJeonjuFestivals(items: TourApiFestivalRawItem[], today: string
         lat: Number.isNaN(lat) ? null : lat,
         lng: Number.isNaN(lng) ? null : lng,
         isOngoing: startDate <= today && today <= endDate,
+        isEnded: endDate < today,
       };
-    })
+    });
+
+  const current = jeonju
+    .filter((festival) => !festival.isEnded)
     .sort((a, b) => {
       // 진행 중 우선, 그다음 시작일 순
       if (a.isOngoing !== b.isOngoing) return a.isOngoing ? -1 : 1;
       return a.startDate.localeCompare(b.startDate);
-    })
-    .slice(0, 10);
+    });
+  if (current.length > 0) return current.slice(0, MAX_FESTIVALS);
+
+  return jeonju
+    .filter((festival) => festival.isEnded)
+    .sort((a, b) => b.endDate.localeCompare(a.endDate))
+    .slice(0, MAX_FESTIVALS)
+    .map((festival) => ({ ...festival, title: `${ENDED_FESTIVAL_PREFIX}${festival.title}` }));
 }
 
 @Injectable()
@@ -165,7 +187,7 @@ export class TourService {
 
   /**
    * 전주에서 진행 중이거나 예정인 축제·행사 조회 (TourAPI searchFestival2).
-   * 최근 60일 내 시작한 행사까지 조회한 뒤, 아직 끝나지 않은 것만 남긴다.
+   * 최근 1년 내 시작한 행사까지 조회한다. 진행·예정 행사가 없으면 최근 지난 행사를 표시와 함께 보여준다.
    */
   async getJeonjuFestivals(): Promise<JeonjuFestivalsResult> {
     const items = await this.getFestivalItems();
@@ -196,7 +218,7 @@ export class TourService {
 
   /**
    * 전주에서 진행 중이거나 예정인 축제·행사 원본 조회 (TourAPI searchFestival2).
-   * 최근 180일 내 시작한 행사까지 조회한다.
+   * 최근 1년 내 시작한 행사까지, 여러 페이지를 모두 읽는다.
    */
   private async fetchFestivalItems(): Promise<TourApiFestivalRawItem[]> {
     const apiKey = this.configService.get<string>('tourApi.key');
@@ -205,39 +227,48 @@ export class TourService {
     }
 
     const baseUrl = this.configService.get<string>('tourApi.baseUrl');
-    // 장기 진행 행사도 포함되도록 6개월 전 시작 행사까지 조회
-    const from = formatYyyymmdd(new Date(Date.now() - 180 * 24 * 60 * 60 * 1000));
+    // 장기 진행 행사와 비수기용 '지난 행사'까지 포함되도록 1년 전 시작 행사부터 조회
+    const from = formatYyyymmdd(new Date(Date.now() - 365 * 24 * 60 * 60 * 1000));
 
     // 시군구 코드로 좁히면 등록 코드가 다른 축제가 누락될 수 있어
     // 전북 전체로 조회한 뒤 주소·제목으로 '전주'를 필터링한다.
-    const params = {
-      numOfRows: 100,
-      pageNo: 1,
-      MobileOS: 'ETC',
-      MobileApp: 'TRIPICK',
-      _type: 'json',
-      areaCode: JEONJU_AREA_CODE,
-      eventStartDate: from,
-      serviceKey: apiKey,
-    };
+    const items: TourApiFestivalRawItem[] = [];
+    for (let pageNo = 1; pageNo <= FESTIVAL_MAX_PAGES; pageNo += 1) {
+      const params = {
+        numOfRows: FESTIVAL_PAGE_SIZE,
+        pageNo,
+        MobileOS: 'ETC',
+        MobileApp: 'TRIPICK',
+        _type: 'json',
+        areaCode: JEONJU_AREA_CODE,
+        eventStartDate: from,
+        serviceKey: apiKey,
+      };
 
-    let response;
-    try {
-      response = await firstValueFrom(
-        this.httpService.get<TourApiResponse<TourApiFestivalRawItem>>(`${baseUrl}/searchFestival2`, { params }),
-      );
-    } catch {
-      this.logger.error('TourAPI 축제 조회 실패');
-      throw new TourApiUnavailableError('TourAPI 축제 조회에 실패했습니다.');
+      let response;
+      try {
+        response = await firstValueFrom(
+          this.httpService.get<TourApiResponse<TourApiFestivalRawItem>>(`${baseUrl}/searchFestival2`, { params }),
+        );
+      } catch {
+        this.logger.error('TourAPI 축제 조회 실패');
+        throw new TourApiUnavailableError('TourAPI 축제 조회에 실패했습니다.');
+      }
+
+      const header = response.data?.response?.header;
+      if (!header || header.resultCode !== '0000') {
+        throw new TourApiUnavailableError(`TourAPI 축제 오류 응답 (resultCode=${header?.resultCode ?? 'unknown'})`);
+      }
+
+      const body = response.data?.response?.body;
+      const rawItems = body?.items?.item;
+      const pageItems = !rawItems ? [] : Array.isArray(rawItems) ? rawItems : [rawItems];
+      items.push(...pageItems);
+
+      const totalCount = Number(body?.totalCount ?? 0);
+      if (pageItems.length < FESTIVAL_PAGE_SIZE || items.length >= totalCount) break;
     }
-
-    const header = response.data?.response?.header;
-    if (!header || header.resultCode !== '0000') {
-      throw new TourApiUnavailableError(`TourAPI 축제 오류 응답 (resultCode=${header?.resultCode ?? 'unknown'})`);
-    }
-
-    const rawItems = response.data?.response?.body?.items?.item;
-    return !rawItems ? [] : Array.isArray(rawItems) ? rawItems : [rawItems];
+    return items;
   }
 
   private dedupe<T>(key: string, load: () => Promise<T>): Promise<T> {
