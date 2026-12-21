@@ -56,7 +56,7 @@ export function PressableScale({
         animate(1);
         onPressOut?.(e);
       }}
-      style={[style, { transform: [{ scale }] }, disabled && { opacity: 0.55 }]}
+      style={[style, { transform: [{ scale }] }]}
     >
       {children}
     </AnimatedPressable>

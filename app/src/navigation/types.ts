@@ -1,8 +1,12 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { Course } from '../types/course';
 
+export type SaveFeedback =
+  | { kind: 'course'; id: string; localOnly: boolean }
+  | { kind: 'profile'; localOnly: boolean };
+
 export type RootStackParamList = {
-  Home: undefined;
+  Home: { mine?: boolean; saved?: SaveFeedback } | undefined;
   CourseDetail: { courseId: string };
   Trace: { courseId: string };
   SmartCourse: undefined;

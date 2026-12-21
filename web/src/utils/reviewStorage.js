@@ -47,7 +47,7 @@ export function saveReview({ courseId, rating, comment, completionRate }) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...getAllReviews(), review]));
   } catch {
-    // 저장 공간 부족·비공개 모드 등 — 리뷰 저장 실패는 화면 흐름을 막지 않습니다.
+    return null;
   }
   return review;
 }

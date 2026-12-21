@@ -1,15 +1,27 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation/types';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
+import { Screen } from '../components/ui/Glass';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
-import { Badge, Card } from '../components/ui/primitives';
+import { Badge } from '../components/ui/primitives';
+import { LinearGradient } from 'expo-linear-gradient';
+import { CourseCover } from '../components/ui/CourseCover';
+import { SpotList } from '../components/detail/SpotList';
 import { BottomBar, Button } from '../components/ui/Button';
 import { formatDistanceM } from '../utils/distance';
-import { accentFor, colors, space, type } from '../theme';
+import { colors, radius, space, type } from '../theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'NearbyCourses'>;
 type ScreenRoute = RouteProp<RootStackParamList, 'NearbyCourses'>;
@@ -29,46 +41,43 @@ export function NearbyCoursesScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <Screen>
       <ScreenHeader
         eyebrow="내 주변 추천"
         title={`${params.placeName} 주변`}
         onBack={() => navigation.goBack()}
-        right={<Text style={styles.pager}>{page + 1} / {courses.length}</Text>}
+        right={
+          <Text style={styles.pager}>
+            {page + 1} / {courses.length}
+          </Text>
+        }
       />
 
       <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={onScroll}>
         {courses.map((course) => {
-          const accent = accentFor(course.theme);
           return (
-            <ScrollView key={course.id} style={{ width }} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
-              <Card accent={accent}>
-                <Badge label={course.theme} color={`${accent}1f`} />
-                <Text style={styles.title}>{course.title}</Text>
-                <Text style={styles.meta}>
-                  {course.spotCount}개 장소 · {course.distance} · {course.transport ?? '도보'}
-                </Text>
-                {course.distanceMeters != null && (
-                  <Text style={[styles.distance, { color: accent }]}>📍 가장 가까운 지점까지 {formatDistanceM(course.distanceMeters)}</Text>
-                )}
-              </Card>
+            <ScrollView
+              key={course.id}
+              style={{ width }}
+              contentContainerStyle={styles.page}
+              showsVerticalScrollIndicator={false}
+            >
+              <CourseCover course={course} style={styles.cover}>
+                <LinearGradient colors={['#00000000', '#000000e6']} style={styles.overlay}>
+                  <Badge label={course.theme} tone="glass" />
+                  <Text style={styles.title}>{course.title}</Text>
+                  <Text style={styles.meta}>
+                    {course.spotCount}개 장소 · {course.distance} · {course.transport ?? '도보'}
+                  </Text>
+                  {course.distanceMeters != null && (
+                    <Text style={styles.distance}>가장 가까운 지점까지 {formatDistanceM(course.distanceMeters)}</Text>
+                  )}
+                </LinearGradient>
+              </CourseCover>
 
               <CourseMapPreview spots={course.spots} height={240} />
 
-              <Card>
-                <Text style={styles.sectionTitle}>코스 지점</Text>
-                {course.spots.map((spot, i) => (
-                  <View key={spot.id} style={styles.spotRow}>
-                    <View style={[styles.num, { backgroundColor: accent }]}>
-                      <Text style={styles.numText}>{i + 1}</Text>
-                    </View>
-                    <View style={styles.flex}>
-                      <Text style={styles.spotName}>{spot.name}</Text>
-                      {spot.address ? <Text style={styles.address} numberOfLines={1}>{spot.address}</Text> : null}
-                    </View>
-                  </View>
-                ))}
-              </Card>
+              <SpotList spots={course.spots} />
             </ScrollView>
           );
         })}
@@ -77,29 +86,34 @@ export function NearbyCoursesScreen() {
       {current && (
         <BottomBar>
           <View style={styles.actions}>
-            <Button title="상세 보기" variant="outline" color={colors.navy} onPress={() => navigation.navigate('CourseDetail', { courseId: current.id })} style={styles.flex} />
-            <Button title="바로 시작" color={accentFor(current.theme)} onPress={() => navigation.navigate('Trace', { courseId: current.id })} style={styles.flex2} />
+            <Button
+              title="상세 보기"
+              variant="outline"
+              color={colors.text}
+              onPress={() => navigation.navigate('CourseDetail', { courseId: current.id })}
+              style={styles.flex}
+            />
+            <Button
+              title="바로 시작"
+              onPress={() => navigation.navigate('Trace', { courseId: current.id })}
+              style={styles.flex2}
+            />
           </View>
         </BottomBar>
       )}
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   flex2: { flex: 2 },
-  pager: { color: colors.textOnDark, fontSize: 14, fontWeight: '800' },
+  pager: { color: colors.text, fontSize: 14, fontWeight: '800' },
   page: { padding: space.lg, paddingBottom: space.xxl },
-  title: { ...type.title, marginTop: space.sm },
-  meta: { ...type.caption, fontSize: 13, marginTop: 4 },
-  distance: { fontSize: 13, fontWeight: '700', marginTop: space.sm },
-  sectionTitle: { ...type.headline, fontSize: 15, marginBottom: space.md },
-  spotRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  num: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  numText: { color: colors.textOnDark, fontSize: 12, fontWeight: '800' },
-  spotName: { ...type.bodyStrong },
-  address: { ...type.caption, marginTop: 2 },
+  cover: { borderRadius: radius.lg, marginBottom: space.md },
+  overlay: { padding: space.xl, paddingTop: 64 },
+  title: { ...type.title, color: 'white', marginTop: space.sm },
+  meta: { ...type.caption, color: 'white', fontSize: 13, marginTop: 4 },
+  distance: { fontSize: 13, fontWeight: '700', color: '#ffffff', marginTop: space.sm },
   actions: { flexDirection: 'row', gap: space.sm },
 });

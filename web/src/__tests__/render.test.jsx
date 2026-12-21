@@ -34,6 +34,7 @@ const render = (path) =>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/mine" element={<HomePage mine />} />
         <Route path="/create" element={<CreateCoursePage />} />
         <Route path="/smart" element={<SmartCoursePage />} />
         <Route path="/courses/:courseId" element={<CourseDetailPage />} />
@@ -50,6 +51,29 @@ describe('route smoke render', () => {
     expect(html).toContain('TOP 1');
     expect(html).toContain('숨은 전주 보너스');
     expect(html).toContain('aria-label="주요 메뉴"');
+    expect(html).toContain('class="route-glyph"');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('더 많은 코스');
+  });
+
+  test('홈은 장소명과 테마를 함께 검색하고 공백을 무시한다', () => {
+    const query = new URLSearchParams({ q: '연못전망', theme: '자연' });
+    expect(render('/?' + query)).toContain('덕진공원 호수 산책');
+    query.set('theme', '야경');
+    expect(render('/?' + query)).toContain('일치하는 코스가 없어요');
+  });
+
+  test('내 코스는 브라우저에 저장된 코스만 보여 준다', () => {
+    expect(render('/mine')).toContain('첫 코스를 만들어 보세요');
+    const course = { id: 'test', title: '나의 산책', theme: '로컬', spots: [] };
+    localStorage.setItem('tripick_user_courses', JSON.stringify([course]));
+    try {
+      const html = render('/mine');
+      expect(html).toContain('나의 산책');
+      expect(html).not.toContain('검증된 코스 TOP 5');
+    } finally {
+      localStorage.removeItem('tripick_user_courses');
+    }
   });
 
   test('코스 상세: 좌표 대신 지점 이름, 앱과 같은 산정식', () => {

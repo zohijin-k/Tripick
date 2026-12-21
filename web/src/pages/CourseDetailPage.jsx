@@ -81,7 +81,7 @@ function CourseDetailPage() {
   return (
     <div className="page page--detail">
       <div className="detail-hero">
-        {course.imageUrl ? (
+        {course.imageUrl && !course.imageUrl.startsWith('data:image/svg+xml') ? (
           <img className="detail-hero__img" src={course.imageUrl} alt="" decoding="async" />
         ) : null}
         <button
@@ -174,7 +174,7 @@ function CourseDetailPage() {
             <ScoreBar label="만족도 · 30%" value={ratingScore} tone="navy" />
             <ScoreBar label="수행자 수 · 20%" value={performerScore} tone="mint" />
             <p className="bonus-row">
-              <span>🌱 숨은 전주 보너스</span>
+              <span>숨은 전주 보너스</span>
               <strong>+{Math.round(hiddenBonus * 100)}%</strong>
             </p>
             <p className="helper-text">

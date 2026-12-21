@@ -61,7 +61,7 @@ export async function saveReview({
     };
     await AsyncStorage.setItem(key(courseId), JSON.stringify([...existing, newReview]));
   } catch {
-    // silently ignore
+    throw new Error('리뷰 저장에 실패했습니다.');
   }
 }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Glass } from './Glass';
 import { colors, radius, shadows, space, type } from '../../theme';
 
 // ─── Card ─────────────────────────────────────────────────────────────────────
@@ -7,17 +8,14 @@ import { colors, radius, shadows, space, type } from '../../theme';
 export function Card({
   children,
   style,
-  accent,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-  /** 카드 상단 포인트 라인 색 */
-  accent?: string;
 }) {
   return (
-    <View style={[styles.card, accent ? { borderTopWidth: 3, borderTopColor: accent } : null, style]}>
+    <Glass style={[styles.card, style]}>
       {children}
-    </View>
+    </Glass>
   );
 }
 
@@ -45,11 +43,11 @@ export function Badge({ label, tone = 'neutral', color }: { label: string; tone?
 
 const BADGE_TONES: Record<BadgeTone, { bg: string; fg: string }> = {
   neutral: { bg: colors.surfaceMuted, fg: colors.textSecondary },
-  brand: { bg: colors.brandSoft, fg: colors.brand },
-  success: { bg: colors.successSoft, fg: colors.success },
-  warning: { bg: colors.warningSoft, fg: colors.warning },
-  danger: { bg: colors.dangerSoft, fg: colors.danger },
-  glass: { bg: 'rgba(15,23,42,0.42)', fg: colors.textOnDark },
+  brand: { bg: colors.surfaceMuted, fg: colors.brand },
+  success: { bg: colors.surfaceMuted, fg: colors.brand },
+  warning: { bg: colors.surfaceMuted, fg: colors.text },
+  danger: { bg: colors.surfaceMuted, fg: colors.text },
+  glass: { bg: 'rgba(0,0,0,0.58)', fg: colors.textOnDark },
   solid: { bg: colors.brand, fg: colors.textOnDark },
 };
 
@@ -106,7 +104,7 @@ export function Skeleton({ height, style }: { height: number; style?: StyleProp<
 export function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
   const filled = Math.round(Math.max(0, Math.min(5, rating)));
   return (
-    <Text style={{ fontSize: size, color: colors.star, letterSpacing: 1.5 }} accessibilityLabel={`별점 ${filled}점`}>
+    <Text style={{ fontSize: size, color: colors.text, letterSpacing: 1.5 }} accessibilityLabel={`별점 ${filled}점`}>
       {'★'.repeat(filled)}
       <Text style={{ color: colors.borderStrong }}>{'★'.repeat(5 - filled)}</Text>
     </Text>
@@ -115,27 +113,25 @@ export function Stars({ rating, size = 14 }: { rating: number; size?: number }) 
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
     padding: space.lg + 2,
     marginBottom: space.md,
     ...shadows.card,
   },
   cardTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  cardTitle: { ...type.headline, fontSize: 15 },
+  cardTitle: { ...type.headline, fontSize: 17 },
 
-  badge: { borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3, alignSelf: 'flex-start' },
+  badge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5, alignSelf: 'flex-start' },
   badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
 
   statRow: { flexDirection: 'row', alignItems: 'center' },
   stat: { flex: 1, alignItems: 'center' },
-  statValue: { ...type.stat, fontSize: 16, marginBottom: 2 },
+  statValue: { ...type.stat, fontSize: 17, marginBottom: 2 },
   statValueDark: { color: colors.textOnDark },
   statLabel: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
   statLabelDark: { color: 'rgba(255,255,255,0.72)' },
   statSep: { width: StyleSheet.hairlineWidth * 2, height: 28, backgroundColor: colors.border },
   statSepDark: { backgroundColor: 'rgba(255,255,255,0.22)' },
 
-  track: { backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
-  skeleton: { backgroundColor: '#e6edf1', borderRadius: radius.xl, marginBottom: space.lg },
+  track: { backgroundColor: colors.border, overflow: 'hidden' },
+  skeleton: { backgroundColor: '#e6e6e6', borderRadius: radius.xl, marginBottom: space.lg },
 });

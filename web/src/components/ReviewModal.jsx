@@ -28,6 +28,7 @@ function ReviewModal({ courseTitle, progressPercent = 100, completionRate, isDem
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState('');
+  const [failed, setFailed] = useState(false);
   const dialogRef = useRef(null);
   const starRefs = useRef([]);
   const onCloseRef = useRef(onClose);
@@ -116,7 +117,7 @@ function ReviewModal({ courseTitle, progressPercent = 100, completionRate, isDem
   const handleSubmit = (event) => {
     event.preventDefault();
     if (rating === 0) return;
-    onSubmit({ rating, comment });
+    setFailed(onSubmit({ rating, comment }) === false);
   };
 
   return (
@@ -154,11 +155,7 @@ function ReviewModal({ courseTitle, progressPercent = 100, completionRate, isDem
           <p id={ratingLabelId} className="sr-only">
             별점
           </p>
-          <div
-            className="star-rating"
-            role="radiogroup"
-            aria-labelledby={ratingLabelId}
-          >
+          <div className="star-rating" role="radiogroup" aria-labelledby={ratingLabelId}>
             {STARS.map((value) => {
               const checked = rating === value;
               const filled = value <= displayRating;
@@ -206,8 +203,13 @@ function ReviewModal({ courseTitle, progressPercent = 100, completionRate, isDem
           </p>
 
           <div className="modal__actions">
+            {failed && (
+              <p role="alert" className="notice notice--error">
+                저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요.
+              </p>
+            )}
             <button type="submit" className="btn btn--primary" disabled={rating === 0}>
-              평가 저장하기
+              {failed ? '다시 저장하기' : '평가 저장하기'}
             </button>
             <button type="button" className="btn btn--ghost" onClick={onClose}>
               다음에 할게요

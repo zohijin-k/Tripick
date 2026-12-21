@@ -45,7 +45,7 @@ export function TrustCard({ result }: { result: TrustScoreResult }) {
         <View style={styles.items}>
           {items.map((item) => {
             const pct = item.max > 0 ? (item.value / item.max) * 100 : 0;
-            const color = pct >= 70 ? colors.success : pct >= 40 ? colors.star : colors.textDisabled;
+            const color = pct >= 70 ? colors.brand : pct >= 40 ? colors.text : colors.textDisabled;
             return (
               <View key={item.label} style={styles.item}>
                 <View style={styles.itemHeader}>

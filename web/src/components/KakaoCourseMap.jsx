@@ -157,7 +157,7 @@ function KakaoCourseMap({
         map,
         path,
         strokeWeight: 4,
-        strokeColor: cssVar('--color-brand', '#0b7a5f'),
+        strokeColor: cssVar('--color-text', '#141414'),
         strokeOpacity: 0.7,
         strokeStyle: 'shortdash',
       });

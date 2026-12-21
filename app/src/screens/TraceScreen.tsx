@@ -14,12 +14,14 @@ import { rateSpotCheckIn } from '../api/backendApi';
 import { useCourse } from '../hooks/useCourse';
 import { ReviewModal } from '../components/ReviewModal';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Screen } from '../components/ui/Glass';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Badge, Card, CardTitle, ProgressBar } from '../components/ui/primitives';
 import { BottomBar, Button } from '../components/ui/Button';
 import { PressableScale } from '../components/ui/PressableScale';
 import { Toast, useToast } from '../components/ui/Toast';
-import { accentFor, colors, hitSlop, radius, space, type, withAlpha } from '../theme';
+import { colors, hitSlop, radius, space, type } from '../theme';
 
 type TraceNavProp = NativeStackNavigationProp<RootStackParamList, 'Trace'>;
 type TraceRouteProp = RouteProp<RootStackParamList, 'Trace'>;
@@ -45,7 +47,6 @@ function NextSpotCard({
   permission,
   spoofSuspected,
   canCheckIn,
-  accent,
 }: {
   spot: Spot;
   distanceM: number | null;
@@ -53,7 +54,6 @@ function NextSpotCard({
   permission: Permission;
   spoofSuspected: boolean;
   canCheckIn: boolean;
-  accent: string;
 }) {
   const hasCoords = spot.lat != null && spot.lng != null;
   const weakSignal = accuracyM != null && accuracyM > MAX_ACCURACY_M;
@@ -67,11 +67,14 @@ function NextSpotCard({
   else if (canCheckIn) status = { text: '도착! 체크인하는 중…', tone: 'ok' };
   else status = { text: `${GPS_RADIUS_M}m 안에 들어가면 자동으로 체크인돼요`, tone: 'wait' };
 
-  const toneColor = status.tone === 'ok' ? colors.success : status.tone === 'warn' ? colors.warning : colors.textMuted;
+  const toneColor = status.tone === 'ok' ? colors.brand : status.tone === 'warn' ? colors.text : colors.textMuted;
 
   return (
-    <Card accent={accent}>
-      <Text style={styles.nextLabel}>다음 목적지</Text>
+    <Card>
+      <View style={styles.nextHeader}>
+        <Ionicons name="navigate" size={15} color={colors.text} />
+        <Text style={styles.nextLabel}>다음 목적지</Text>
+      </View>
       <View style={styles.nextRow}>
         <View style={styles.flex}>
           <Text style={styles.nextName} numberOfLines={2} accessibilityRole="header">{spot.name}</Text>
@@ -79,17 +82,17 @@ function NextSpotCard({
         </View>
         {distanceM != null && (
           <View style={styles.distBlock} accessible accessibilityLabel={`남은 거리 ${formatDistanceM(distanceM)}`}>
-            <Text style={[styles.distValue, { color: canCheckIn ? colors.success : accent }]}>{formatDistanceM(distanceM)}</Text>
+            <Text style={[styles.distValue, { color: canCheckIn ? colors.brand : colors.text }]}>{formatDistanceM(distanceM)}</Text>
             <Text style={styles.distUnit}>남음</Text>
           </View>
         )}
       </View>
-      <View style={[styles.statusRow, { backgroundColor: withAlpha(toneColor, 0.08) }]} accessibilityLiveRegion="polite">
-        <View style={[styles.statusDot, { backgroundColor: toneColor }]} />
+      <View style={[styles.statusRow, { backgroundColor: colors.surfaceMuted }]} accessibilityLiveRegion="polite">
+        <Ionicons name={status.tone === 'warn' ? 'alert-circle-outline' : status.tone === 'ok' ? 'checkmark-circle' : 'locate-outline'} size={18} color={toneColor} />
         <Text style={[styles.statusText, { color: toneColor }]}>{status.text}</Text>
       </View>
       {permission === 'denied' && (
-        <Button title="설정에서 위치 권한 켜기" variant="outline" color={colors.navy} onPress={() => Linking.openSettings()} style={styles.settingsBtn} />
+        <Button title="설정에서 위치 권한 켜기" variant="outline" color={colors.text} onPress={() => Linking.openSettings()} style={styles.settingsBtn} />
       )}
       {permission === 'granted' && accuracyM != null && !weakSignal && (
         <Text style={styles.accuracy}>GPS 정확도 ±{Math.round(accuracyM)}m</Text>
@@ -100,7 +103,7 @@ function NextSpotCard({
 
 // ─── 장소 타임라인 ────────────────────────────────────────────────────────────
 
-function SpotTimeline({ spots, statusOf, accent }: { spots: Spot[]; statusOf: (id: string) => SpotStatus; accent: string }) {
+function SpotTimeline({ spots, statusOf }: { spots: Spot[]; statusOf: (id: string) => SpotStatus }) {
   return (
     <Card>
       <CardTitle>장소 목록</CardTitle>
@@ -119,24 +122,24 @@ function SpotTimeline({ spots, statusOf, accent }: { spots: Spot[]; statusOf: (i
               <View
                 style={[
                   styles.tlDot,
-                  status === 'visited' && { backgroundColor: colors.brand, borderColor: colors.brand },
-                  status === 'current' && { borderColor: accent, backgroundColor: withAlpha(accent, 0.12) },
+                  status === 'visited' && { backgroundColor: colors.textSecondary, borderColor: colors.textSecondary },
+                  status === 'current' && { borderColor: colors.brand, backgroundColor: colors.surface },
                 ]}
               >
-                <Text style={[styles.tlDotText, status === 'visited' && { color: colors.textOnDark }, status === 'current' && { color: accent }]}>
+                <Text style={[styles.tlDotText, status === 'visited' && { color: colors.textOnDark }, status === 'current' && { color: colors.brand }]}>
                   {status === 'visited' ? '✓' : i + 1}
                 </Text>
               </View>
-              {!last && <View style={[styles.tlLine, status === 'visited' && nextVisited && { backgroundColor: colors.brand }]} />}
+              {!last && <View style={[styles.tlLine, status === 'visited' && nextVisited && { backgroundColor: colors.textSecondary }]} />}
             </View>
             <View style={[styles.tlBody, last && { paddingBottom: 0 }]}>
               <Text
-                style={[styles.tlName, status === 'visited' && styles.tlNameDone, status === 'current' && { color: accent }]}
+                style={[styles.tlName, status === 'visited' && styles.tlNameDone, status === 'current' && { color: colors.brand }]}
                 numberOfLines={1}
               >
                 {spot.name}
               </Text>
-              {status === 'current' ? <Badge label="다음 목적지" color={withAlpha(accent, 0.12)} /> : null}
+              {status === 'current' ? <Badge label="다음 목적지" tone="brand" /> : null}
             </View>
           </View>
         );
@@ -172,7 +175,7 @@ function RatingPrompt({ name, onRate, onDismiss }: { name: string; onRate: (v: n
             accessibilityState={{ checked: hover === v }}
             hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
           >
-            <Text style={[styles.star, v <= hover && { color: colors.star }]}>★</Text>
+            <Ionicons name={v <= hover ? 'star' : 'star-outline'} size={30} color={v <= hover ? colors.text : colors.textMuted} />
           </PressableScale>
         ))}
       </View>
@@ -185,13 +188,13 @@ function RatingPrompt({ name, onRate, onDismiss }: { name: string; onRate: (v: n
 function CompletionCard({ title, total, demo, reviewed, onReview }: { title: string; total: number; demo: boolean; reviewed: boolean; onReview: () => void }) {
   return (
     <Card style={styles.doneCard}>
-      <Text style={styles.doneEmoji}>🎉</Text>
+      <Ionicons name="trophy" size={42} color={colors.text} style={styles.trophy} />
       <Text style={styles.doneTitle} accessibilityRole="header">코스 완주!</Text>
       <Text style={styles.doneText}>
         {title}의 {total}곳을 모두 {demo ? '체험 모드로 둘러봤어요' : '방문했어요'}.
       </Text>
       {demo && <Text style={styles.doneNote}>체험 기록은 실제 랭킹에 반영되지 않아요.</Text>}
-      {!reviewed && <Button title="리뷰 남기기" color={colors.success} onPress={onReview} style={styles.doneBtn} />}
+      {!reviewed && <Button title="리뷰 남기기" onPress={onReview} style={styles.doneBtn} />}
     </Card>
   );
 }
@@ -237,7 +240,6 @@ export function TraceScreen() {
   const progressPct = totalCount > 0 ? Math.round((visitedCount / totalCount) * 100) : 0;
   const currentSpot = useMemo(() => allSpots.find((s) => !visitedSet.has(s.id)) ?? null, [allSpots, visitedSet]);
   const isCompleted = totalCount > 0 && visitedCount === totalCount;
-  const accent = accentFor(course?.theme);
 
   const distanceToCurrent = useMemo(() => {
     if (!userLocation || currentSpot?.lat == null || currentSpot?.lng == null) return null;
@@ -447,28 +449,27 @@ export function TraceScreen() {
 
   if (!course) {
     return (
-      <View style={styles.root}>
+      <Screen>
         <ScreenHeader title="코스 수행" onBack={() => navigation.goBack()} />
         <View style={styles.center}>
           <Text style={type.body}>{courseStatus === 'missing' ? '코스를 찾을 수 없어요.' : '코스를 불러오는 중…'}</Text>
         </View>
-      </View>
+      </Screen>
     );
   }
 
   const statusOf = (id: string): SpotStatus => (visitedSet.has(id) ? 'visited' : id === currentSpot?.id ? 'current' : 'upcoming');
 
   return (
-    <View style={styles.root}>
+    <Screen>
       <ScreenHeader
-        eyebrow={demoMode ? '체험 모드 · 가상 이동' : '코스 수행 중'}
+        eyebrow={isCompleted ? '완주' : demoMode ? '체험 모드 · 가상 이동' : '코스 수행 중'}
         title={course.title}
-        tint={accent}
         onBack={() => navigation.goBack()}
         right={<Text style={styles.headerProgress} accessibilityLabel={`${totalCount}곳 중 ${visitedCount}곳 방문`}>{visitedCount}/{totalCount}</Text>}
       />
-      <View style={[styles.progressStrip, { backgroundColor: accent }]}>
-        <ProgressBar pct={progressPct} color={colors.textOnDark} height={5} />
+      <View style={styles.progressStrip}>
+        <ProgressBar pct={progressPct} color={colors.brand} height={7} />
       </View>
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -490,7 +491,6 @@ export function TraceScreen() {
             permission={permission}
             spoofSuspected={spoofSuspected}
             canCheckIn={canGpsCheckIn}
-            accent={accent}
           />
         ) : null}
 
@@ -502,8 +502,6 @@ export function TraceScreen() {
           height={240}
         />
 
-        <SpotTimeline spots={allSpots} statusOf={statusOf} accent={accent} />
-
         {!demoMode && !isCompleted && (
           <Pressable onPress={handleDemoModeStart} accessibilityRole="button" style={styles.demoEntry}>
             <Text style={styles.demoEntryText}>
@@ -511,6 +509,8 @@ export function TraceScreen() {
             </Text>
           </Pressable>
         )}
+
+        <SpotTimeline spots={allSpots} statusOf={statusOf} />
 
         {visitedCount > 0 && (
           <Pressable onPress={handleReset} accessibilityRole="button" style={styles.resetBtn}>
@@ -521,20 +521,19 @@ export function TraceScreen() {
 
       <BottomBar>
         {isCompleted ? (
-          <Button title="홈으로 돌아가기" color={colors.success} onPress={() => navigation.popToTop()} />
+          <Button title="홈으로 돌아가기" variant="outline" onPress={() => navigation.popToTop()} />
         ) : demoMode ? (
           <>
             <Button
               title={`${currentSpot?.name ?? '다음 지점'} 도착하기`}
               subtitle="체험 모드 · 가상 이동"
-              color={accent}
               onPress={handleDemoCheckIn}
             />
             <Button title="체험 모드 끝내기" variant="ghost" color={colors.textMuted} onPress={exitDemoMode} />
           </>
         ) : (
           <View style={styles.autoBar} accessibilityLiveRegion="polite">
-            <View style={[styles.liveDot, { backgroundColor: permission === 'granted' ? colors.live : colors.star }]} />
+            <View style={[styles.liveDot, { backgroundColor: permission === 'granted' ? colors.brand : colors.textMuted }]} />
             <View style={styles.flex}>
               <Text style={styles.autoTitle}>
                 GPS 자동 체크인 {permission === 'granted' ? '켜짐' : permission === 'checking' ? '준비 중' : '꺼짐'}
@@ -543,12 +542,12 @@ export function TraceScreen() {
                 {currentSpot ? `다음: ${currentSpot.name}` : '다음 목적지 확인 중'}
               </Text>
             </View>
-            {distanceToCurrent != null && <Text style={[styles.autoDist, { color: accent }]}>{formatDistanceM(distanceToCurrent)}</Text>}
+            {distanceToCurrent != null && <Text style={[styles.autoDist, { color: colors.text }]}>{formatDistanceM(distanceToCurrent)}</Text>}
           </View>
         )}
       </BottomBar>
 
-      <Toast toast={toast} bottom={110} />
+      <Toast toast={toast} bottom={demoMode ? 172 : 116} />
 
       <ReviewModal
         visible={showReviewModal}
@@ -556,19 +555,19 @@ export function TraceScreen() {
         onClose={() => setShowReviewModal(false)}
         onSubmit={handleReviewSubmit}
       />
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { padding: space.lg, paddingBottom: space.xxl },
-  headerProgress: { color: colors.textOnDark, fontSize: 15, fontWeight: '800' },
-  progressStrip: { paddingHorizontal: space.lg, paddingBottom: space.md },
+  headerProgress: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  progressStrip: { paddingHorizontal: space.xl, paddingTop: space.sm },
 
-  nextLabel: { ...type.micro, marginBottom: 4 },
+  nextHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: space.sm },
+  nextLabel: { ...type.bodyStrong, fontSize: 13, color: colors.text },
   nextRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   nextName: { ...type.title, fontSize: 21 },
   nextAddr: { ...type.caption, marginTop: 3 },
@@ -584,7 +583,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm + 2,
   },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusText: { flex: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
   accuracy: { ...type.caption, fontSize: 11, marginTop: space.sm, textAlign: 'right' },
   settingsBtn: { marginTop: space.md, minHeight: 44 },
@@ -607,28 +605,27 @@ const styles = StyleSheet.create({
   tlName: { ...type.bodyStrong, fontSize: 14.5, flexShrink: 1 },
   tlNameDone: { color: colors.textMuted, textDecorationLine: 'line-through' },
 
-  ratingCard: { borderWidth: 1, borderColor: colors.warningBorder },
+  ratingCard: { borderWidth: 1, borderColor: colors.border },
   ratingHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   ratingTitle: { ...type.headline, fontSize: 15 },
   ratingSub: { ...type.caption, marginTop: 3 },
   ratingDismiss: { ...type.caption, fontWeight: '700' },
   starsRow: { flexDirection: 'row', justifyContent: 'center', gap: space.md, marginTop: space.md },
-  star: { fontSize: 34, color: colors.borderStrong },
 
-  doneCard: { alignItems: 'center', backgroundColor: colors.successSoft, borderWidth: 1, borderColor: colors.successBorder, paddingVertical: space.xxl },
-  doneEmoji: { fontSize: 44, marginBottom: space.sm },
-  doneTitle: { ...type.title, fontSize: 24, color: colors.success },
+  doneCard: { alignItems: 'center', backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border, paddingVertical: space.xxl },
+  trophy: { marginBottom: space.sm },
+  doneTitle: { ...type.title, fontSize: 24, color: colors.text },
   doneText: { ...type.body, textAlign: 'center', marginTop: 6 },
   doneNote: { ...type.caption, marginTop: space.sm },
   doneBtn: { marginTop: space.lg, alignSelf: 'stretch' },
 
-  demoEntry: { alignItems: 'center', paddingVertical: space.md },
+  demoEntry: { alignItems: 'center', paddingVertical: space.md, marginBottom: space.md, borderRadius: radius.lg, backgroundColor: colors.surfaceMuted },
   demoEntryText: { ...type.caption, fontSize: 13 },
-  demoEntryStrong: { color: colors.brand, fontWeight: '800' },
+  demoEntryStrong: { color: colors.text, fontWeight: '800' },
   resetBtn: { alignItems: 'center', paddingVertical: space.sm },
   resetText: { ...type.caption, textDecorationLine: 'underline' },
 
-  autoBar: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
+  autoBar: { paddingHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
   autoTitle: { ...type.bodyStrong, fontSize: 13.5 },
   autoSub: { ...type.caption, marginTop: 1 },

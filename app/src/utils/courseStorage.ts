@@ -62,19 +62,20 @@ export async function getUserCourses(): Promise<Course[]> {
  * If a course with the same id exists, it is replaced.
  * Throws on AsyncStorage failure so the caller can show an error.
  */
-export async function saveUserCourse(course: Course): Promise<void> {
+export async function saveUserCourse(course: Course) {
   // 대표 사진은 서버 스키마와 무관하게 로컬에 먼저 보관
   if (course.imageUrl) await saveCourseImage(course.id, course.imageUrl);
 
   // 서버에는 imageUrl을 제외하고 전송 (백엔드 DTO 검증과의 충돌 방지)
   const { imageUrl: _imageUrl, ...serverPayload } = course;
   const serverCourse = await createCourse(serverPayload as Course);
-  if (serverCourse) return;
+  if (serverCourse) return { id: serverCourse.id, localOnly: false };
 
   const existing = await getLocalCourses();
   const updated = [course, ...existing.filter((c) => c.id !== course.id)];
   try {
     await AsyncStorage.setItem(USER_COURSES_KEY, JSON.stringify(updated));
+    return { id: course.id, localOnly: true };
   } catch {
     throw new Error('코스 저장에 실패했습니다.');
   }

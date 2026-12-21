@@ -1,7 +1,3 @@
-import { coverArt } from '../utils/coverArt';
-
-const createImage = (seed, accent, subAccent) => coverArt(accent, subAccent, seed);
-
 const mockCourses = [
   {
     id: 'jeonju-night-walk',
@@ -13,7 +9,7 @@ const mockCourses = [
     completionRate: 92,
     averageRating: 4.7,
     performers: 86,
-    imageUrl: createImage('Night Walk', '#0f766e', '#172554'),
+    imageUrl: '/night.jpg',
     spots: [
       { id: 'jnw-1', name: '전동성당', lat: 35.8142, lng: 127.148, visited: false },
       { id: 'jnw-2', name: '경기전 돌담길', lat: 35.8151, lng: 127.1494, visited: false },
@@ -32,7 +28,6 @@ const mockCourses = [
     completionRate: 88,
     averageRating: 4.8,
     performers: 64,
-    imageUrl: createImage('Cafe Tour', '#166534', '#1e3a8a'),
     spots: [
       { id: 'gct-1', name: '객사 메인거리', lat: 35.8211, lng: 127.1464, visited: false },
       { id: 'gct-2', name: '로스터리 카페 거리', lat: 35.8194, lng: 127.1458, visited: false },
@@ -50,7 +45,6 @@ const mockCourses = [
     completionRate: 84,
     averageRating: 4.5,
     performers: 58,
-    imageUrl: createImage('Art Village', '#047857', '#1d4ed8'),
     spots: [
       { id: 'sac-1', name: '서학동예술마을 안내소', lat: 35.8078, lng: 127.1549, visited: false },
       { id: 'sac-2', name: '독립서점 골목', lat: 35.8072, lng: 127.1562, visited: false },
@@ -69,7 +63,6 @@ const mockCourses = [
     completionRate: 79,
     averageRating: 4.4,
     performers: 42,
-    imageUrl: createImage('Local Detour', '#15803d', '#1e40af'),
     spots: [
       { id: 'hbc-1', name: '풍남문', lat: 35.8134, lng: 127.1467, visited: false },
       { id: 'hbc-2', name: '전주천 산책로', lat: 35.8122, lng: 127.1515, visited: false },
@@ -89,7 +82,6 @@ const mockCourses = [
     completionRate: 90,
     averageRating: 4.6,
     performers: 73,
-    imageUrl: createImage('Youth Mall', '#0f766e', '#1e40af'),
     spots: [
       { id: 'nmy-1', name: '남부시장 입구', lat: 35.8102, lng: 127.1431, visited: false },
       { id: 'nmy-2', name: '청년몰 메인존', lat: 35.8096, lng: 127.1438, visited: false },
@@ -107,7 +99,7 @@ const mockCourses = [
     completionRate: 76,
     averageRating: 4.3,
     performers: 37,
-    imageUrl: createImage('Lake Walk', '#065f46', '#1e3a8a'),
+    imageUrl: '/deokjin.jpg',
     spots: [
       { id: 'dlw-1', name: '덕진공원 입구', lat: 35.8465, lng: 127.1284, visited: false },
       { id: 'dlw-2', name: '연못 전망 데크', lat: 35.8471, lng: 127.1295, visited: false },

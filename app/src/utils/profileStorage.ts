@@ -32,7 +32,8 @@ export async function getTravelProfile(): Promise<TravelProfile> {
   return { nickname: '여행자', travelStyle: null, duration: null, transport: null };
 }
 
-export async function saveTravelProfile(profile: TravelProfile): Promise<void> {
+export async function saveTravelProfile(profile: TravelProfile) {
   await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
-  await updateProfile(profile);
+  const updated = await updateProfile(profile);
+  return { localOnly: !updated };
 }

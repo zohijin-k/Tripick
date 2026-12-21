@@ -1,4 +1,4 @@
-import { Footprints, Home, PlusCircle, Sparkles } from 'lucide-react';
+import { Compass, Footprints, Map, PlusCircle, Route } from 'lucide-react';
 import { NavLink, matchPath, useLocation } from 'react-router-dom';
 import { findCourse } from '../utils/courseStorage';
 import { getLastTraceCourseId } from '../utils/traceStorage';
@@ -15,9 +15,10 @@ function BottomNav() {
   const hasActiveTrace = Boolean(lastTraceId && findCourse(lastTraceId));
 
   const items = [
-    { to: '/', end: true, label: '홈', Icon: Home },
-    { to: '/smart', label: '자동 생성', Icon: Sparkles },
-    { to: '/create', label: '코스 만들기', Icon: PlusCircle },
+    { to: '/', end: true, label: '둘러보기', Icon: Compass },
+    { to: '/smart', label: '자동 생성', Icon: Route },
+    { to: '/create', label: '직접 만들기', Icon: PlusCircle },
+    { to: '/mine', label: '내 코스', Icon: Map },
   ];
   if (hasActiveTrace) {
     items.push({ to: `/trace/${encodeURIComponent(lastTraceId)}`, label: '수행 중', Icon: Footprints });

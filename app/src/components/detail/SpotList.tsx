@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Spot } from '../../types/course';
 import { Badge, Card, CardTitle } from '../ui/primitives';
 import { calculateDistanceMeters, formatDistanceM } from '../../utils/distance';
-import { colors, space, type, withAlpha } from '../../theme';
+import { colors, space, type } from '../../theme';
 
 /** 앞 장소에서 이 장소까지의 직선거리 */
 function legDistance(prev: Spot | undefined, spot: Spot): string | null {
@@ -12,7 +12,7 @@ function legDistance(prev: Spot | undefined, spot: Spot): string | null {
   return d == null ? null : formatDistanceM(d);
 }
 
-export function SpotList({ spots, accentColor }: { spots: Spot[]; accentColor: string }) {
+export function SpotList({ spots }: { spots: Spot[] }) {
   return (
     <Card>
       <CardTitle right={<Badge label={`${spots.length}곳`} tone="brand" />}>방문 장소</CardTitle>
@@ -22,15 +22,15 @@ export function SpotList({ spots, accentColor }: { spots: Spot[]; accentColor: s
         return (
           <View key={spot.id} style={styles.row}>
             <View style={styles.rail}>
-              <View style={[styles.num, { backgroundColor: spot.isHidden ? colors.star : accentColor }]}>
+              <View style={[styles.num, { backgroundColor: spot.isHidden ? colors.brand : colors.text }]}>
                 <Text style={styles.numText}>{i + 1}</Text>
               </View>
-              {!last && <View style={[styles.line, { backgroundColor: withAlpha(accentColor, 0.22) }]} />}
+              {!last && <View style={[styles.line, { backgroundColor: colors.borderStrong }]} />}
             </View>
             <View style={[styles.body, last && { paddingBottom: 0 }]}>
               <View style={styles.nameRow}>
                 <Text style={styles.name} numberOfLines={1}>{spot.name}</Text>
-                {spot.isHidden && <Badge label="🌱 숨은 스팟" tone="warning" />}
+                {spot.isHidden && <Badge label="숨은 스팟" tone="warning" />}
               </View>
               {spot.address || spot.category ? (
                 <Text style={styles.meta} numberOfLines={1}>
@@ -65,6 +65,6 @@ const styles = StyleSheet.create({
   meta: { ...type.caption, marginTop: 3 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginTop: 4 },
   leg: { ...type.caption, fontSize: 11.5, color: colors.textMuted },
-  rating: { fontSize: 12, fontWeight: '800', color: colors.warning },
+  rating: { fontSize: 12, fontWeight: '800', color: colors.text },
   ratingSub: { fontWeight: '600', color: colors.textMuted },
 });

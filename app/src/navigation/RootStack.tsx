@@ -1,5 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { colors } from '../theme';
 import type { RootStackParamList } from './types';
 import { HomeScreen } from '../screens/HomeScreen';
 import { CourseDetailScreen } from '../screens/CourseDetailScreen';
@@ -12,7 +13,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export function RootStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: '#f4f7f8' } }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="Home" component={HomeScreen} />
       <Stack.Screen name="CourseDetail" component={CourseDetailScreen} />
       <Stack.Screen name="Trace" component={TraceScreen} />

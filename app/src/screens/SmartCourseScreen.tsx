@@ -21,30 +21,23 @@ import type { RootStackParamList } from '../navigation/types';
 import type { Course, Spot } from '../types/course';
 import { generateRecommendationReasons } from '../utils/recommendation';
 import { saveUserCourse } from '../utils/courseStorage';
+import { nextPreferencePrompt } from '../utils/travelForm';
+import { useFormSave } from '../hooks/useFormSave';
 import { useTourSpots } from '../hooks/useTourSpots';
-import { getTravelProfile } from '../utils/profileStorage';
-import {
-  estimateRoute,
-  formatDuration,
-  formatKm,
-  insertSpotOptimally,
-  planRoute,
-  type Transport,
-} from '../utils/routePlanner';
+import { getTravelProfile, TRAVEL_STYLES as STYLES, DURATIONS, TRANSPORTS } from '../utils/profileStorage';
+import { estimateRoute, formatDuration, formatKm, insertSpotOptimally, planRoute } from '../utils/routePlanner';
+import { Screen } from '../components/ui/Glass';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Badge, Card, StatRow } from '../components/ui/primitives';
 import { BottomBar, Button } from '../components/ui/Button';
-import { PressableScale } from '../components/ui/PressableScale';
+import { ChoiceGroup } from '../components/ui/ChoiceGroup';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
-import { accentFor, colors, hitSlop, radius, space, type, withAlpha } from '../theme';
+import { colors, hitSlop, radius, space, type } from '../theme';
 
 type SmartNavProp = NativeStackNavigationProp<RootStackParamList, 'SmartCourse'>;
 
 // ─── 선택지 ───────────────────────────────────────────────────────────────────
-
-const STYLES = ['감성', '역사', '야경', '먹거리', '자연', '로컬'] as const;
-const DURATIONS = ['짧은 코스', '반나절', '하루'] as const;
-const TRANSPORTS = ['도보', '대중교통', '자전거'] as const satisfies readonly Transport[];
 
 type StyleOption = (typeof STYLES)[number];
 type DurationOption = (typeof DURATIONS)[number];
@@ -65,17 +58,6 @@ const DURATION_INFO: Record<DurationOption, { count: number; hint: string }> = {
   반나절: { count: 5, hint: '5곳 · 3~4시간' },
   하루: { count: 7, hint: '7곳 · 종일' },
 };
-
-const STYLE_EMOJI: Record<StyleOption, string> = {
-  감성: '🎨',
-  역사: '🏯',
-  야경: '🌙',
-  먹거리: '🍜',
-  자연: '🌿',
-  로컬: '🗺️',
-};
-
-const TRANSPORT_EMOJI: Record<TransportOption, string> = { 도보: '🚶', 대중교통: '🚌', 자전거: '🚲' };
 
 /** 서버가 받는 코스당 최대 장소 수 */
 const MAX_SPOTS = 15;
@@ -141,98 +123,25 @@ function withRecomputedRoute(course: Course, spots: Spot[], style: StyleOption, 
   };
 }
 
-// ─── 선택 칩 ──────────────────────────────────────────────────────────────────
-
-function OptionChip({
-  label,
-  hint,
-  emoji,
-  selected,
-  accent,
-  onPress,
-  grow,
-}: {
-  label: string;
-  hint?: string;
-  emoji?: string;
-  selected: boolean;
-  accent: string;
-  onPress: () => void;
-  grow?: boolean;
-}) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      accessibilityLabel={hint ? `${label}, ${hint}` : label}
-      style={[
-        chip.base,
-        grow && chip.grow,
-        selected && { backgroundColor: withAlpha(accent, 0.1), borderColor: accent },
-      ]}
-    >
-      <View style={chip.row}>
-        {emoji ? <Text style={chip.emoji}>{emoji}</Text> : null}
-        <Text style={[chip.label, selected && { color: accent }]}>{label}</Text>
-      </View>
-      {hint ? <Text style={[chip.hint, selected && { color: accent }]}>{hint}</Text> : null}
-    </PressableScale>
-  );
-}
-
-const chip = StyleSheet.create({
-  base: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md + 2,
-    paddingVertical: space.sm + 3,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-  },
-  grow: { flex: 1, paddingHorizontal: space.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  emoji: { fontSize: 15 },
-  label: { fontSize: 14, fontWeight: '700', color: colors.textSecondary },
-  hint: { fontSize: 11, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
-});
-
-function StepCard({ step, title, children }: { step: number; title: string; children: React.ReactNode }) {
-  return (
-    <Card>
-      <View style={styles.stepHeader}>
-        <View style={styles.stepNum}>
-          <Text style={styles.stepNumText}>{step}</Text>
-        </View>
-        <Text style={styles.stepTitle} accessibilityRole="header">{title}</Text>
-      </View>
-      <View accessibilityRole="radiogroup">{children}</View>
-    </Card>
-  );
-}
-
 // ─── 미리보기 ─────────────────────────────────────────────────────────────────
 
 function PreviewCard({
   course,
-  accent,
   coverImage,
   onPickImage,
   onTitleChange,
   onRemoveSpot,
 }: {
   course: Course;
-  accent: string;
   coverImage: string | null;
   onPickImage: () => void;
   onTitleChange: (title: string) => void;
   onRemoveSpot: (spotId: string) => void;
 }) {
-  const est = estimateRoute(course.spots, (course.transport ?? '도보') as Transport);
+  const est = estimateRoute(course.spots, (course.transport ?? '도보') as TransportOption);
   return (
     <Card style={styles.previewCard}>
-      {coverImage ? (
+      {coverImage && (
         <Pressable onPress={onPickImage} accessibilityRole="button" accessibilityLabel="대표 사진 변경">
           <ImageBackground source={{ uri: coverImage }} style={styles.cover} imageStyle={styles.coverImage}>
             <View style={styles.coverEdit}>
@@ -240,32 +149,43 @@ function PreviewCard({
             </View>
           </ImageBackground>
         </Pressable>
-      ) : (
-        <Pressable
-          onPress={onPickImage}
-          accessibilityRole="button"
-          accessibilityLabel="대표 사진 추가하기"
-          style={({ pressed }) => [styles.coverPlaceholder, pressed && { opacity: 0.7 }]}
-        >
-          <Text style={styles.coverPlaceholderIcon}>📷</Text>
-          <Text style={styles.coverPlaceholderText}>대표 사진 추가하기</Text>
-          <Text style={styles.coverPlaceholderSub}>코스를 대표할 사진을 골라보세요 (선택)</Text>
-        </Pressable>
       )}
 
       <View style={styles.previewBody}>
-        <Badge label={course.theme} color={withAlpha(accent, 0.12)} />
+        <View style={styles.previewHeader}>
+          <View>
+            <Badge label={course.theme} tone="neutral" />
+          </View>
+          {!coverImage && (
+            <Pressable
+              onPress={onPickImage}
+              accessibilityRole="button"
+              accessibilityLabel="대표 사진 추가하기"
+              style={styles.addPhoto}
+            >
+              <Ionicons name="camera-outline" size={17} color={colors.textSecondary} />
+              <Text style={type.caption}>사진 추가</Text>
+            </Pressable>
+          )}
+        </View>
         <TextInput
+          selectionColor={colors.brand}
           style={styles.titleInput}
           value={course.title}
           onChangeText={onTitleChange}
           maxLength={24}
+          returnKeyType="done"
           placeholder="코스 이름"
           placeholderTextColor={colors.textDisabled}
           accessibilityLabel="코스 이름"
           accessibilityHint="눌러서 코스 이름을 바꿀 수 있어요"
         />
-        <Text style={styles.titleHint}>✏️ 이름을 눌러 바꿀 수 있어요</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.titleHint}>
+            {course.title.trim() ? '이름을 눌러 수정할 수 있어요' : '코스 이름을 입력해 주세요'}
+          </Text>
+          <Text style={styles.titleHint}>{course.title.length}/24</Text>
+        </View>
 
         <View style={styles.previewStats}>
           <StatRow
@@ -284,15 +204,17 @@ function PreviewCard({
         {course.spots.map((spot, i) => (
           <View key={spot.id} style={styles.timelineRow}>
             <View style={styles.timelineRail}>
-              <View style={[styles.timelineDot, { backgroundColor: spot.isHidden ? colors.star : accent }]}>
+              <View style={[styles.timelineDot, { backgroundColor: spot.isHidden ? colors.brand : colors.text }]}>
                 <Text style={styles.timelineDotText}>{i + 1}</Text>
               </View>
-              {i < course.spots.length - 1 && <View style={[styles.timelineLine, { backgroundColor: withAlpha(accent, 0.25) }]} />}
+              {i < course.spots.length - 1 && <View style={[styles.timelineLine, { backgroundColor: colors.borderStrong }]} />}
             </View>
             <View style={styles.timelineBody}>
-              <Text style={styles.spotName} numberOfLines={1}>{spot.name}</Text>
+              <Text style={styles.spotName} numberOfLines={1}>
+                {spot.name}
+              </Text>
               <Text style={styles.spotMeta} numberOfLines={1}>
-                {spot.isHidden ? '🌱 내가 발굴한 숨은 스팟' : [spot.category, spot.address].filter(Boolean).join(' · ')}
+                {spot.isHidden ? '내가 발굴한 숨은 스팟' : [spot.category, spot.address].filter(Boolean).join(' · ')}
               </Text>
             </View>
             {spot.isHidden && (
@@ -310,11 +232,11 @@ function PreviewCard({
       </View>
 
       {course.recommendationReasons && course.recommendationReasons.length > 0 && (
-        <View style={[styles.reasons, { backgroundColor: withAlpha(accent, 0.06) }]}>
-          <Text style={[styles.reasonsTitle, { color: accent }]}>이렇게 만들었어요</Text>
+        <View style={[styles.reasons, { backgroundColor: colors.surfaceMuted }]}>
+          <Text style={[styles.reasonsTitle, { color: colors.text }]}>이렇게 만들었어요</Text>
           {course.recommendationReasons.map((r) => (
             <View key={r} style={styles.reasonRow}>
-              <View style={[styles.reasonDot, { backgroundColor: accent }]} />
+              <View style={[styles.reasonDot, { backgroundColor: colors.text }]} />
               <Text style={styles.reasonText}>{r}</Text>
             </View>
           ))}
@@ -335,27 +257,47 @@ export function SmartCourseScreen() {
   const [selectedTransport, setSelectedTransport] = useState<TransportOption | null>(null);
   const [generatedCourse, setGeneratedCourse] = useState<Course | null>(null);
   const [coverImage, setCoverImage] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const initialTitle = useRef('');
+  const previewY = useRef(0);
   const seedRef = useRef(Math.floor(Math.random() * 1000));
 
   const [hiddenSpotName, setHiddenSpotName] = useState('');
   const [isAddingHiddenSpot, setIsAddingHiddenSpot] = useState(false);
 
+  const edited =
+    !!generatedCourse && (generatedCourse.title !== initialTitle.current || generatedCourse.spots.some((s) => s.isHidden));
+  const { save, saving, failed } = useFormSave(edited || !!coverImage || !!hiddenSpotName.trim());
   const { spots: tourSpots, loading: spotsLoading, source: spotsSource } = useTourSpots();
 
   useEffect(() => {
     let active = true;
     getTravelProfile().then((profile) => {
       if (!active) return;
-      if (STYLES.includes(profile.travelStyle as StyleOption)) setSelectedStyle(profile.travelStyle as StyleOption);
-      if (DURATIONS.includes(profile.duration as DurationOption)) setSelectedDuration(profile.duration as DurationOption);
-      if (TRANSPORTS.includes(profile.transport as TransportOption)) setSelectedTransport(profile.transport as TransportOption);
+      if (STYLES.includes(profile.travelStyle as StyleOption))
+        setSelectedStyle((prev) => prev ?? (profile.travelStyle as StyleOption));
+      if (DURATIONS.includes(profile.duration as DurationOption))
+        setSelectedDuration((prev) => prev ?? (profile.duration as DurationOption));
+      if (TRANSPORTS.includes(profile.transport as TransportOption))
+        setSelectedTransport((prev) => prev ?? (profile.transport as TransportOption));
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const allSelected = !!(selectedStyle && selectedDuration && selectedTransport);
-  const accent = accentFor(selectedStyle);
+  const nextChoice = nextPreferencePrompt({
+    travelStyle: selectedStyle,
+    duration: selectedDuration,
+    transport: selectedTransport,
+  });
+
+  const confirmReset = (proceed: () => void) => {
+    if (!edited) return proceed();
+    Alert.alert('코스를 다시 만들까요?', '수정한 코스 이름과 직접 추가한 장소가 초기화돼요.', [
+      { text: '계속 편집', style: 'cancel' },
+      { text: '다시 만들기', onPress: proceed },
+    ]);
+  };
 
   const handleGenerate = useCallback(() => {
     if (!selectedStyle || !selectedDuration || !selectedTransport) return;
@@ -366,10 +308,10 @@ export function SmartCourseScreen() {
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    initialTitle.current = course.title;
     setGeneratedCourse(course);
-    // 미리보기가 그려진 뒤 그 위치로 스크롤
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
-  }, [tourSpots, selectedStyle, selectedDuration, selectedTransport]);
+    if (generatedCourse) scrollRef.current?.scrollTo({ y: previewY.current });
+  }, [tourSpots, selectedStyle, selectedDuration, selectedTransport, generatedCourse]);
 
   const handlePickImage = useCallback(async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -386,14 +328,26 @@ export function SmartCourseScreen() {
     if (!result.canceled && result.assets[0]) setCoverImage(result.assets[0].uri);
   }, []);
 
-  const select = <T,>(setter: (v: T) => void) => (value: T) => {
-    setter(value);
-    setGeneratedCourse(null); // 조건이 바뀌면 미리보기 초기화
-  };
+  const select =
+    <T extends string>(setter: (v: T) => void) =>
+    (value: T) =>
+      confirmReset(() => {
+        setter(value);
+        previewY.current = 0;
+        setGeneratedCourse(null); // 조건이 바뀌면 미리보기 초기화
+      });
 
   const handleAddHiddenSpot = useCallback(async () => {
     const name = hiddenSpotName.trim();
-    if (!generatedCourse || !selectedStyle || !selectedDuration || !name || isAddingHiddenSpot) return;
+    if (
+      !generatedCourse ||
+      !selectedStyle ||
+      !selectedDuration ||
+      !name ||
+      isAddingHiddenSpot ||
+      generatedCourse.spots.length >= MAX_SPOTS
+    )
+      return;
     setIsAddingHiddenSpot(true);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
@@ -430,43 +384,48 @@ export function SmartCourseScreen() {
     (spotId: string) => {
       if (!selectedStyle || !selectedDuration) return;
       setGeneratedCourse((prev) =>
-        prev ? withRecomputedRoute(prev, prev.spots.filter((s) => s.id !== spotId), selectedStyle, selectedDuration) : prev,
+        prev
+          ? withRecomputedRoute(
+              prev,
+              prev.spots.filter((s) => s.id !== spotId),
+              selectedStyle,
+              selectedDuration,
+            )
+          : prev,
       );
     },
     [selectedStyle, selectedDuration],
   );
 
-  const handleSave = useCallback(async () => {
-    if (!generatedCourse || isSaving) return;
-    const title = generatedCourse.title.trim();
-    if (!title) {
-      Alert.alert('코스 이름 필요', '코스 이름을 입력해 주세요.');
-      return;
-    }
-    setIsSaving(true);
-    try {
-      await saveUserCourse({ ...generatedCourse, title, imageUrl: coverImage ?? undefined });
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert('저장 완료', '내 코스 목록에 추가되었습니다.', [
-        { text: '홈으로', onPress: () => navigation.navigate('Home') },
-        { text: '상세 보기', onPress: () => navigation.replace('CourseDetail', { courseId: generatedCourse.id }) },
+  const handleSave = () => {
+    if (!generatedCourse || !generatedCourse.title.trim() || isAddingHiddenSpot) return;
+    const submit = () =>
+      void save(async () => {
+        const result = await saveUserCourse({
+          ...generatedCourse,
+          title: generatedCourse.title.trim(),
+          imageUrl: coverImage ?? undefined,
+        });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        return { kind: 'course', ...result };
+      });
+    if (hiddenSpotName.trim()) {
+      Alert.alert('아직 추가하지 않은 장소가 있어요', '입력한 장소를 제외하고 저장할까요?', [
+        { text: '계속 편집', style: 'cancel' },
+        { text: '제외하고 저장', onPress: submit },
       ]);
-    } catch {
-      Alert.alert('저장 실패', '코스를 저장하는 데 실패했습니다. 다시 시도해 주세요.');
-    } finally {
-      setIsSaving(false);
-    }
-  }, [generatedCourse, coverImage, isSaving, navigation]);
-
-  const generateLabel = spotsLoading ? '관광지 정보 불러오는 중…' : allSelected ? '✦  코스 생성하기' : '세 가지를 모두 골라 주세요';
+    } else submit();
+  };
 
   return (
-    <View style={styles.root}>
+    <Screen>
       <ScreenHeader eyebrow="나만의 전주 코스" title="스마트 코스 만들기" onBack={() => navigation.goBack()} />
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}
+          pointerEvents={saving || isAddingHiddenSpot ? 'none' : 'auto'}
+          keyboardDismissMode="on-drag"
           style={styles.flex}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
@@ -475,7 +434,7 @@ export function SmartCourseScreen() {
           <View style={styles.sourceRow} accessibilityLiveRegion="polite">
             {spotsLoading ? (
               <>
-                <ActivityIndicator size="small" color={colors.brand} />
+                <ActivityIndicator size="small" color={colors.text} />
                 <Text style={styles.sourceText}>전주 관광지 정보를 불러오는 중…</Text>
               </>
             ) : (
@@ -487,73 +446,49 @@ export function SmartCourseScreen() {
             )}
           </View>
 
-          <StepCard step={1} title="여행 스타일">
-            <View style={styles.chipGrid}>
-              {STYLES.map((s) => (
-                <OptionChip
-                  key={s}
-                  label={s}
-                  emoji={STYLE_EMOJI[s]}
-                  selected={selectedStyle === s}
-                  accent={accentFor(s)}
-                  onPress={() => select(setSelectedStyle)(s)}
-                />
-              ))}
-            </View>
-          </StepCard>
-
-          <StepCard step={2} title="소요 시간">
-            <View style={styles.chipRow}>
-              {DURATIONS.map((d) => (
-                <OptionChip
-                  key={d}
-                  grow
-                  label={d}
-                  hint={DURATION_INFO[d].hint}
-                  selected={selectedDuration === d}
-                  accent={colors.navy}
-                  onPress={() => select(setSelectedDuration)(d)}
-                />
-              ))}
-            </View>
-          </StepCard>
-
-          <StepCard step={3} title="이동 방식">
-            <View style={styles.chipRow}>
-              {TRANSPORTS.map((t) => (
-                <OptionChip
-                  key={t}
-                  grow
-                  label={t}
-                  emoji={TRANSPORT_EMOJI[t]}
-                  selected={selectedTransport === t}
-                  accent={colors.brand}
-                  onPress={() => select(setSelectedTransport)(t)}
-                />
-              ))}
-            </View>
-          </StepCard>
-
-          <Button
-            title={generatedCourse ? '↺  다른 조합으로 다시 생성' : generateLabel}
-            onPress={handleGenerate}
-            disabled={!allSelected || spotsLoading}
-            color={accent}
-            variant={generatedCourse ? 'outline' : 'solid'}
-            style={styles.generateBtn}
+          <ChoiceGroup
+            step={1}
+            title="여행 스타일"
+            options={STYLES}
+            selected={selectedStyle}
+            onSelect={select<StyleOption>(setSelectedStyle)}
+          />
+          <ChoiceGroup
+            step={2}
+            title="소요 시간"
+            options={DURATIONS}
+            selected={selectedDuration}
+            hint={(value) => DURATION_INFO[value].hint}
+            onSelect={select<DurationOption>(setSelectedDuration)}
+          />
+          <ChoiceGroup
+            step={3}
+            title="이동 방식"
+            options={TRANSPORTS}
+            selected={selectedTransport}
+            onSelect={select<TransportOption>(setSelectedTransport)}
           />
 
-          {!generatedCourse && (
-            <Text style={styles.helper}>
-              취향에 맞는 장소를 가까운 것끼리 묶고, 되돌아가지 않는 순서로 정렬해 드려요.
-            </Text>
+          {generatedCourse && (
+            <Button
+              title="다른 코스 추천받기"
+              icon="refresh-outline"
+              variant="outline"
+              onPress={() => confirmReset(handleGenerate)}
+              style={styles.generateBtn}
+            />
           )}
 
           {generatedCourse && (
-            <>
+            <View
+              onLayout={({ nativeEvent }) => {
+                const y = nativeEvent.layout.y;
+                if (previewY.current === 0) scrollRef.current?.scrollTo({ y, animated: true });
+                previewY.current = y;
+              }}
+            >
               <PreviewCard
                 course={generatedCourse}
-                accent={accent}
                 coverImage={coverImage}
                 onPickImage={handlePickImage}
                 onTitleChange={(title) => setGeneratedCourse((prev) => (prev ? { ...prev, title } : prev))}
@@ -561,19 +496,18 @@ export function SmartCourseScreen() {
               />
 
               <Card style={styles.hiddenCard}>
-                <Text style={styles.hiddenTitle}>🌱 숨은 스팟 발굴</Text>
-                <Text style={styles.hiddenSub}>
-                  나만 아는 맛집·명소에 서 있다면 지금 위치를 코스에 넣어 보세요. 다른 여행자의 체크인으로
-                  검증되면 숨은 전주 보너스가 붙어요.
-                </Text>
+                <Text style={styles.hiddenTitle}>현재 위치를 코스에 추가</Text>
+                <Text style={styles.hiddenSub}>장소 이름을 입력하면 지금 있는 곳을 이동 순서에 맞춰 넣어 드려요.</Text>
                 {generatedCourse.spots.length >= MAX_SPOTS && (
                   <Text style={styles.limitText}>한 코스에는 최대 {MAX_SPOTS}곳까지 담을 수 있어요.</Text>
                 )}
                 <TextInput
+                  selectionColor={colors.brand}
                   style={styles.input}
                   placeholder="장소 이름 (예: 골목 안 칼국수집)"
                   placeholderTextColor={colors.textDisabled}
                   value={hiddenSpotName}
+                  editable={!isAddingHiddenSpot && !saving && generatedCourse.spots.length < MAX_SPOTS}
                   onChangeText={setHiddenSpotName}
                   maxLength={30}
                   returnKeyType="done"
@@ -581,59 +515,62 @@ export function SmartCourseScreen() {
                   accessibilityLabel="숨은 스팟 이름"
                 />
                 <Button
-                  title="📍 현재 위치로 추가"
+                  title="현재 위치로 추가"
                   onPress={handleAddHiddenSpot}
                   disabled={!hiddenSpotName.trim() || generatedCourse.spots.length >= MAX_SPOTS}
                   loading={isAddingHiddenSpot}
-                  color={colors.warning}
+                  loadingTitle="위치 확인 중…"
+                  color={colors.text}
                   variant="outline"
                   style={styles.hiddenBtn}
                 />
               </Card>
-            </>
+            </View>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
-
-      {generatedCourse && (
         <BottomBar>
-          <Button
-            title="이 코스 저장하기"
-            subtitle={`${generatedCourse.spots.length}곳 · ${generatedCourse.distance}`}
-            onPress={handleSave}
-            loading={isSaving}
-            color={accent}
-          />
+          {generatedCourse ? (
+            <Button
+              title={failed ? '다시 저장하기' : '내 코스에 저장'}
+              icon="bookmark-outline"
+              subtitle={
+                isAddingHiddenSpot
+                  ? '위치를 확인하고 있어요'
+                  : !generatedCourse.title.trim()
+                    ? '코스 이름을 입력해 주세요'
+                    : failed
+                      ? '저장하지 못했어요. 입력한 내용은 그대로예요'
+                      : `${generatedCourse.spots.length}곳 · ${generatedCourse.distance}`
+              }
+              disabled={!generatedCourse.title.trim() || isAddingHiddenSpot}
+              onPress={handleSave}
+              loading={saving}
+              loadingTitle="코스 저장 중…"
+            />
+          ) : (
+            <Button
+              title="코스 생성하기"
+              subtitle={nextChoice}
+              disabled={!!nextChoice || spotsLoading}
+              loading={spotsLoading}
+              loadingTitle="관광지 불러오는 중…"
+              onPress={handleGenerate}
+            />
+          )}
         </BottomBar>
-      )}
-    </View>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   content: { padding: space.lg, paddingBottom: space.xxxl },
 
   sourceRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.md, minHeight: 20 },
   sourceText: { ...type.caption, fontWeight: '600' },
 
-  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.md },
-  stepNum: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumText: { color: colors.textOnDark, fontSize: 12, fontWeight: '800' },
-  stepTitle: { ...type.headline, fontSize: 15 },
-  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chipRow: { flexDirection: 'row', gap: space.sm },
-
   generateBtn: { marginTop: space.xs, marginBottom: space.md },
-  helper: { ...type.caption, textAlign: 'center', paddingHorizontal: space.xl },
 
   previewCard: { padding: 0, overflow: 'hidden' },
   cover: { height: 168, justifyContent: 'flex-end', alignItems: 'flex-end' },
@@ -646,25 +583,13 @@ const styles = StyleSheet.create({
     margin: space.md,
   },
   coverEditText: { color: colors.textOnDark, fontSize: 12, fontWeight: '700' },
-  coverPlaceholder: {
-    margin: space.lg,
-    marginBottom: 0,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    borderStyle: 'dashed',
-    borderRadius: radius.md,
-    paddingVertical: space.xl,
-    alignItems: 'center',
-    backgroundColor: colors.surfaceMuted,
-  },
-  coverPlaceholderIcon: { fontSize: 24, marginBottom: 6 },
-  coverPlaceholderText: { ...type.bodyStrong, fontSize: 13 },
-  coverPlaceholderSub: { ...type.caption, marginTop: 2 },
-
-  previewBody: { padding: space.lg, paddingBottom: space.md },
+  previewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  addPhoto: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, paddingHorizontal: space.xs },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm },
+  previewBody: { padding: space.lg, paddingTop: space.xs, paddingBottom: space.md },
   titleInput: {
     ...type.title,
-    marginTop: space.sm,
+    minHeight: 44,
     paddingVertical: space.xs,
     borderBottomWidth: 1.5,
     borderBottomColor: colors.border,
@@ -686,7 +611,7 @@ const styles = StyleSheet.create({
   timelineBody: { flex: 1, paddingTop: 3, paddingBottom: space.md },
   spotName: { ...type.bodyStrong },
   spotMeta: { ...type.caption, marginTop: 2 },
-  removeText: { color: colors.danger, fontSize: 12, fontWeight: '700', paddingTop: 5 },
+  removeText: { color: colors.text, fontSize: 12, fontWeight: '700', paddingTop: 5 },
 
   reasons: { margin: space.lg, marginTop: space.xs, borderRadius: radius.md, padding: space.md + 2 },
   reasonsTitle: { fontSize: 12, fontWeight: '800', marginBottom: space.sm },
@@ -694,7 +619,7 @@ const styles = StyleSheet.create({
   reasonDot: { width: 5, height: 5, borderRadius: 3, marginTop: 8 },
   reasonText: { ...type.body, fontSize: 13, lineHeight: 20, flex: 1 },
 
-  hiddenCard: { borderWidth: 1, borderColor: colors.warningBorder },
+  hiddenCard: { borderWidth: 1, borderColor: colors.border },
   hiddenTitle: { ...type.headline, fontSize: 15 },
   hiddenSub: { ...type.caption, lineHeight: 18, marginTop: 6, marginBottom: space.md },
   input: {
@@ -708,5 +633,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   hiddenBtn: { marginTop: space.sm, minHeight: 46 },
-  limitText: { ...type.caption, color: colors.warning, marginBottom: space.sm },
+  limitText: { ...type.caption, color: colors.text, marginBottom: space.sm },
 });

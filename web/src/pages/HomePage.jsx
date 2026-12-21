@@ -1,143 +1,190 @@
-import { Info, Search, X } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Info, Plus, Search, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import CourseCard from '../components/CourseCard';
 import mockCourses from '../data/mockCourses';
 import { compareRanking, isVerifiedCourse, MIN_VERIFIED_PERFORMERS } from '../utils/courseMetrics';
 import { getUserCourses } from '../utils/courseStorage';
 
 const normalize = (value) => value.toLowerCase().replace(/\s+/g, '');
+const courses = [...mockCourses].sort(compareRanking);
+const topFive = courses.filter(isVerifiedCourse).slice(0, 5);
+const others = courses.filter((course) => !topFive.includes(course));
 
-function HomePage() {
-  const [query, setQuery] = useState('');
+function CourseList({ items, ranked }) {
+  return (
+    <ol className="course-list">
+      {items.map((course, index) => (
+        <li key={course.id}>
+          <CourseCard course={course} rank={ranked ? index + 1 : undefined} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RankingInfo() {
+  return (
+    <details className="score-info">
+      <summary>
+        <Info size={16} aria-hidden="true" />
+        랭킹 기준
+      </summary>
+      <p className="formula">
+        TRIPICK Score = (완주율 × 50% + 만족도 × 30% + 수행자 수 × 20%) × (1 + 숨은 전주 보너스)
+      </p>
+      <p className="score-info__desc">
+        GPS로 체크인한 수행자가 {MIN_VERIFIED_PERFORMERS}명 이상이고 평점이 있는 코스부터 랭킹에 올라요. 한옥마을
+        밖 코스에 20%, 여행자가 검증한 숨은 장소 한 곳당 10%씩 최대 20%의 보너스를 더해요.
+      </p>
+    </details>
+  );
+}
+
+function HomePage({ mine = false }) {
   const searchId = useId();
+  const searchRef = useRef(null);
+  const [params, setParams] = useSearchParams();
+  const query = params.get('q') ?? '';
+  const theme = params.get('theme') ?? '';
+  const needle = normalize(query);
+  const filtering = !!(needle || theme);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [userCourses] = useState(() => getUserCourses().reverse());
+  const source = mine ? userCourses : [...userCourses, ...courses];
+  const themes = [...new Set(source.map((course) => course.theme))];
+  const results = source.filter(
+    (course) =>
+      (!theme || course.theme === theme) &&
+      (!needle ||
+        [course.title, course.area, course.theme, ...(course.spots ?? []).map((s) => s.name)].some(
+          (field) => field && normalize(field).includes(needle),
+        )),
+  );
+  const [saved, setSaved] = useState(mine && !!location.state?.saved);
+  useEffect(() => {
+    if (location.state?.saved) navigate('/mine', { replace: true, state: null });
+  }, [location.state, navigate]);
+  useEffect(() => {
+    if (!saved) return undefined;
+    const timer = setTimeout(() => setSaved(false), 2700);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
-  const { rankedCourses, isRankingActive } = useMemo(() => {
-    const scored = [...mockCourses].sort(compareRanking);
-    const verified = scored.filter(isVerifiedCourse);
-    // 앱과 동일: 검증된 코스가 있으면 검증 랭킹만, 없으면 새로 열린 코스를 보여줍니다.
-    return verified.length > 0
-      ? { rankedCourses: verified, isRankingActive: true }
-      : { rankedCourses: scored, isRankingActive: false };
-  }, []);
-
-  const userCourses = useMemo(() => getUserCourses().slice().reverse(), []);
-
-  const needle = normalize(query.trim());
-  const matchesQuery = (course) =>
-    !needle || normalize(`${course.title} ${course.area} ${course.theme}`).includes(needle);
-
-  const topFive = rankedCourses.filter(matchesQuery).slice(0, 5);
-  const filteredUserCourses = userCourses.filter(matchesQuery);
-  const noResults = needle && topFive.length === 0 && filteredUserCourses.length === 0;
+  function filter(q, selected) {
+    setParams({ ...(q && { q }), ...(selected && { theme: selected }) }, { replace: true });
+  }
 
   return (
     <div className="page page--home">
-      <section className="hero" aria-labelledby="home-title">
-        <p className="eyebrow">GPS로 검증된 전주 산책 코스</p>
-        <h1 id="home-title" className="hero__title">
-          TRIPICK
-        </h1>
-        <p className="hero__description">
-          여행자가 실제로 걸어서 완주한 기록으로 만든 랭킹이에요. 광고 없이, 검증된 코스만
-          추천합니다.
-        </p>
-        <div className="search-box" role="search">
-          <Search size={18} aria-hidden="true" />
-          <label htmlFor={searchId} className="sr-only">
-            코스 검색
-          </label>
-          <input
-            id={searchId}
-            type="search"
-            placeholder="코스 이름·테마로 검색 (예: 야경)"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            enterKeyHint="search"
-            autoComplete="off"
-          />
-          {query && (
-            <button
-              type="button"
-              className="search-box__clear"
-              onClick={() => setQuery('')}
-              aria-label="검색어 지우기"
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          )}
+      <h1 className="sr-only">{mine ? '내 코스' : '전주 코스 둘러보기'}</h1>
+      {source.length > 0 && (
+        <div className="discovery">
+          <div className="search-box" role="search">
+            <Search size={20} aria-hidden="true" />
+            <label htmlFor={searchId} className="sr-only">
+              코스 검색
+            </label>
+            <input
+              ref={searchRef}
+              id={searchId}
+              type="search"
+              value={query}
+              autoComplete="off"
+              placeholder={mine ? '내 코스, 장소, 테마 검색' : '전주 코스, 장소, 테마 검색'}
+              onChange={(event) => filter(event.target.value, theme)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="search-box__clear"
+                aria-label="검색어 지우기"
+                onClick={() => {
+                  filter('', theme);
+                  searchRef.current?.focus();
+                }}
+              >
+                <X size={17} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="theme-tabs" role="group" aria-label="테마 선택">
+            {['', ...themes].map((name) => (
+              <button key={name} type="button" aria-pressed={theme === name} onClick={() => filter(query, name)}>
+                {name || '전체'}
+              </button>
+            ))}
+          </div>
         </div>
-      </section>
-
-      {noResults && (
-        <div className="empty-state" role="status">
-          <p className="empty-state__title">‘{query.trim()}’에 맞는 코스가 없어요</p>
-          <p className="empty-state__desc">다른 테마로 검색하거나 직접 코스를 만들어 보세요.</p>
-          <div className="empty-state__actions">
-            <button type="button" className="btn btn--secondary btn--inline" onClick={() => setQuery('')}>
-              전체 코스 보기
+      )}
+      {filtering ? (
+        <section className="section">
+          <div className="section__header">
+            <h2 aria-live="polite">검색 결과 {results.length}개</h2>
+            <button type="button" className="link-button" onClick={() => filter('', '')}>
+              전체 보기
             </button>
-            <Link className="btn btn--primary btn--inline" to="/smart">
-              자동 코스 생성
+          </div>
+          {results.length ? (
+            <CourseList items={results} />
+          ) : (
+            <div className="empty-state">
+              <p className="empty-state__title">일치하는 코스가 없어요</p>
+              <p className="empty-state__desc">다른 장소나 테마로 검색해 보세요.</p>
+              <Link className="btn btn--secondary btn--inline" to="/smart">
+                코스 추천받기
+              </Link>
+            </div>
+          )}
+        </section>
+      ) : mine ? (
+        <section className="section">
+          <div className="section__header">
+            <h2>내 코스 {userCourses.length}개</h2>
+            <Link className="btn btn--ghost btn--inline" to="/create">
+              <Plus size={17} />
+              직접 만들기
             </Link>
           </div>
-        </div>
-      )}
-
-      {filteredUserCourses.length > 0 && (
-        <section className="section" aria-labelledby="my-courses-title">
-          <div className="section__header">
-            <div>
-              <p className="eyebrow">My Courses</p>
-              <h2 id="my-courses-title">내가 만든 코스</h2>
+          <p className="helper-text">저장한 코스는 이 브라우저에서 볼 수 있어요.</p>
+          {userCourses.length ? (
+            <CourseList items={userCourses} />
+          ) : (
+            <div className="empty-state">
+              <p className="empty-state__title">첫 코스를 만들어 보세요</p>
+              <p className="empty-state__desc">여행 스타일과 시간을 고르면 동선을 짜 드려요.</p>
+              <Link className="btn btn--primary btn--inline" to="/smart">
+                코스 추천받기
+              </Link>
             </div>
-            <span className="section__count">{filteredUserCourses.length}개</span>
-          </div>
-          <div className="course-list">
-            {filteredUserCourses.map((course) => (
-              <CourseCard key={course.id} course={course} />
-            ))}
-          </div>
+          )}
         </section>
+      ) : (
+        <>
+          {topFive.length > 0 && (
+            <section className="section ranking">
+              <div className="section__header">
+                <h2>검증된 코스 TOP 5</h2>
+              </div>
+              <RankingInfo />
+              <CourseList items={topFive} ranked />
+            </section>
+          )}
+          {others.length > 0 && (
+            <section className="section">
+              <div className="section__header">
+                <h2>{topFive.length ? '더 많은 코스' : '새로 열린 코스'}</h2>
+              </div>
+              <CourseList items={others} />
+            </section>
+          )}
+        </>
       )}
-
-      {topFive.length > 0 && (
-        <section className="section" aria-labelledby="ranking-title">
-          <div className="section__header">
-            <div>
-              <p className="eyebrow">{isRankingActive ? 'Verified Ranking' : 'New Courses'}</p>
-              <h2 id="ranking-title">{isRankingActive ? '검증된 코스 TOP 5' : '새로 열린 코스'}</h2>
-            </div>
-            <span className="section__count">{topFive.length}개</span>
-          </div>
-
-          <details className="score-info">
-            <summary>
-              <Info size={15} aria-hidden="true" />
-              랭킹은 이렇게 만들어져요
-            </summary>
-            <p className="formula">
-              TRIPICK Score = (완주율 × 50% + 만족도 × 30% + 수행자 수 × 20%)
-              <br />× (1 + 숨은 전주 보너스)
-            </p>
-            <p className="score-info__desc">
-              광고나 리뷰 조작 없이, GPS로 검증된 실제 수행 데이터만 사용해요. 수행자{' '}
-              {MIN_VERIFIED_PERFORMERS}명 이상 모인 코스부터 검증 랭킹에 올라갑니다.
-            </p>
-            <p className="score-info__desc">
-              🌱 숨은 전주 보너스: 한옥마을 밖 코스 +20%, 여행자 체크인으로 검증된 숨은 스팟
-              1곳당 +10% (최대 +20%) — 전주의 숨은 곳을 발굴할수록 점수가 올라요.
-            </p>
-          </details>
-
-          <ol className="course-list course-list--ranked">
-            {topFive.map((course, index) => (
-              <li key={course.id}>
-                <CourseCard course={course} rank={index + 1} />
-              </li>
-            ))}
-          </ol>
-        </section>
+      {saved && (
+        <p className="save-feedback" role="status">
+          내 코스에 저장했어요
+        </p>
       )}
     </div>
   );

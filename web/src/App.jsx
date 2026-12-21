@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import BottomNav from './components/BottomNav';
 import NotFound from './components/NotFound';
 import PageFallback from './components/PageFallback';
@@ -28,10 +28,15 @@ function App() {
       </a>
       <div className="app-frame">
         <ScrollToTop />
+        <header className="app-header">
+          <Link className="wordmark" to="/" aria-label="트리픽 홈">TRIPICK</Link>
+          <BottomNav />
+        </header>
         <main id="main-content" className="app-content" tabIndex={-1}>
           <Suspense fallback={<PageFallback />}>
             <Routes>
-              <Route path="/" element={<HomePage />} />
+              <Route path="/" element={<HomePage key="explore" />} />
+              <Route path="/mine" element={<HomePage key="mine" mine />} />
               <Route path="/create" element={<CreateCoursePage />} />
               <Route path="/smart" element={<SmartCoursePage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
@@ -48,7 +53,6 @@ function App() {
             </Routes>
           </Suspense>
         </main>
-        <BottomNav />
       </div>
     </div>
   );

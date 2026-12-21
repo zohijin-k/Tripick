@@ -45,13 +45,13 @@ export function ScoreCard({ result, completionRate }: Props) {
         </Text>
       </View>
 
-      <Row label="완주율" weight="50%" value={completionRate} color={colors.brand} />
-      <Row label="만족도" weight="30%" value={ratingScore} color={colors.star} />
-      <Row label="수행자 수" weight="20%" value={performerScore} color={colors.navy} />
+      <Row label="완주율" weight="50%" value={completionRate} color={colors.textSecondary} />
+      <Row label="만족도" weight="30%" value={ratingScore} color={colors.textMuted} />
+      <Row label="수행자 수" weight="20%" value={performerScore} color={colors.text} />
 
       {hiddenBonus > 0 && (
         <View style={styles.bonus}>
-          <Text style={styles.bonusTitle}>🌱 숨은 전주 보너스 ×{(1 + hiddenBonus).toFixed(1)}</Text>
+          <Text style={styles.bonusTitle}>숨은 전주 보너스 ×{(1 + hiddenBonus).toFixed(1)}</Text>
           <Text style={styles.bonusText}>{bonusParts.join(' · ')}</Text>
         </View>
       )}
@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: space.lg },
   label: { ...type.headline, fontSize: 15 },
   sub: { ...type.caption, marginTop: 2 },
-  score: { fontSize: 34, fontWeight: '800', color: colors.brand, letterSpacing: -1, lineHeight: 38 },
+  score: { fontSize: 34, fontWeight: '800', color: colors.text, letterSpacing: -1, lineHeight: 38 },
   row: { marginBottom: space.md },
   rowHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
   rowLabel: { ...type.bodyStrong, fontSize: 13 },
@@ -71,10 +71,10 @@ const styles = StyleSheet.create({
   rowValue: { ...type.bodyStrong, fontSize: 13 },
   bonus: {
     marginTop: space.xs,
-    backgroundColor: colors.warningSoft,
+    backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     padding: space.md,
   },
-  bonusTitle: { fontSize: 13, fontWeight: '800', color: colors.warning },
-  bonusText: { fontSize: 12, fontWeight: '600', color: colors.warning, marginTop: 2 },
+  bonusTitle: { fontSize: 13, fontWeight: '800', color: colors.text },
+  bonusText: { fontSize: 12, fontWeight: '600', color: colors.text, marginTop: 2 },
 });

@@ -1,6 +1,6 @@
-import { ArrowLeft, Check, Loader2, MapPin, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, Loader2, MapPin, Bookmark, Search, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useJeonjuSpots } from '../hooks/useJeonjuSpots';
 import { buildUserCourse } from '../utils/courseBuilder';
 import { saveUserCourse } from '../utils/courseStorage';
@@ -11,6 +11,7 @@ const MIN_SPOTS = 2;
 
 function CreateCoursePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [title, setTitle] = useState('');
   const [theme, setTheme] = useState('');
   const [selectedSpots, setSelectedSpots] = useState([]);
@@ -26,9 +27,7 @@ function CreateCoursePage() {
   const visibleSpots = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     if (!needle) return spots;
-    return spots.filter((s) =>
-      `${s.name} ${s.category ?? ''} ${s.address ?? ''}`.toLowerCase().includes(needle),
-    );
+    return spots.filter((s) => `${s.name} ${s.category ?? ''} ${s.address ?? ''}`.toLowerCase().includes(needle));
   }, [spots, filter]);
 
   const toggleSpot = (spot) => {
@@ -38,12 +37,14 @@ function CreateCoursePage() {
   };
 
   const trimmedTitle = title.trim();
-  const missing = [
-    !trimmedTitle && '코스 이름',
-    !theme && '테마',
-    selectedSpots.length < MIN_SPOTS && `장소 ${MIN_SPOTS}곳 이상`,
-  ].filter(Boolean);
-  const isValid = missing.length === 0;
+  const hint = !trimmedTitle
+    ? '코스 이름을 입력해 주세요'
+    : !theme
+      ? '테마를 선택해 주세요'
+      : selectedSpots.length < MIN_SPOTS
+        ? `장소를 ${MIN_SPOTS - selectedSpots.length}곳 더 선택해 주세요`
+        : '';
+  const isValid = !hint;
 
   const handleSave = (event) => {
     event.preventDefault();
@@ -58,17 +59,22 @@ function CreateCoursePage() {
       setError('브라우저 저장 공간에 코스를 저장하지 못했어요. 비공개 모드인지 확인해 주세요.');
       return;
     }
-    navigate(`/courses/${encodeURIComponent(course.id)}`, { replace: true });
+    navigate('/mine', { replace: true, state: { saved: true } });
   };
 
   return (
     <div className="page page--form">
       <header className="page-nav">
-        <button type="button" className="icon-button" onClick={() => navigate(-1)} aria-label="뒤로 가기">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => (location.key === 'default' ? navigate('/') : navigate(-1))}
+          aria-label="뒤로 가기"
+        >
           <ArrowLeft size={20} aria-hidden="true" />
         </button>
         <div>
-          <p className="eyebrow">New Course</p>
+          <p className="eyebrow">직접 만들기</p>
           <h1 className="page-nav__title">내 코스 만들기</h1>
         </div>
       </header>
@@ -162,6 +168,16 @@ function CreateCoursePage() {
                   onChange={(e) => setFilter(e.target.value)}
                   autoComplete="off"
                 />
+                {filter && (
+                  <button
+                    className="search-box__clear"
+                    type="button"
+                    onClick={() => setFilter('')}
+                    aria-label="장소 검색어 지우기"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
               </div>
               <div className="spot-picker" role="group" aria-labelledby={spotsLabelId}>
                 {visibleSpots.length === 0 && (
@@ -192,21 +208,15 @@ function CreateCoursePage() {
           )}
         </div>
 
-        {error && (
-          <p className="notice notice--error" role="alert">
-            {error}
-          </p>
-        )}
-
         <div className="sticky-action">
-          {!isValid && (
-            <p className="sticky-action__hint glass-surface" aria-live="polite">
-              남은 항목 · {missing.join(', ')}
+          {(hint || error) && (
+            <p className="sticky-action__hint" role="status">
+              {hint || error}
             </p>
           )}
           <button type="submit" className="btn btn--primary" disabled={!isValid}>
-            <Plus size={18} aria-hidden="true" />
-            코스 저장하기
+            <Bookmark size={18} aria-hidden="true" />
+            {error ? '다시 저장하기' : '내 코스에 저장'}
           </button>
         </div>
       </form>

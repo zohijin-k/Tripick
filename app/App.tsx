@@ -3,6 +3,7 @@ import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import { RootStack } from './src/navigation/RootStack';
+import { GlassProvider } from './src/components/ui/Glass';
 import { colors } from './src/theme';
 
 Notifications.setNotificationHandler({
@@ -24,7 +25,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <NavigationContainer theme={navTheme}>
-        <RootStack />
+        <GlassProvider>
+          <RootStack />
+        </GlassProvider>
       </NavigationContainer>
     </SafeAreaProvider>
   );

@@ -233,10 +233,11 @@ function TraceView({ course }) {
   };
 
   const handleReviewSubmit = ({ rating, comment }) => {
-    saveReview({ courseId, rating, comment, completionRate: verifiedPercent });
+    if (!saveReview({ courseId, rating, comment, completionRate: verifiedPercent })) return false;
     setReviewed(true);
     setShowReviewModal(false);
     setStatusMessage('평가를 저장했어요. 감사합니다!');
+    return true;
   };
 
   // ── 렌더 ──────────────────────────────────────────────────────────────────

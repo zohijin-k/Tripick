@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation/types';
 import type { Review } from '../types/course';
+import { Screen } from '../components/ui/Glass';
 import { DetailHeader } from '../components/detail/DetailHeader';
 import { ScoreCard } from '../components/detail/ScoreCard';
 import { TrustCard } from '../components/detail/TrustCard';
@@ -17,7 +18,7 @@ import { calculateTrustScore } from '../utils/trustScore';
 import { averageFromReviews, getReviewsForCourse } from '../utils/reviewStorage';
 import { useCourse } from '../hooks/useCourse';
 import { recordCourseView } from '../api/backendApi';
-import { accentFor, colors, space, type } from '../theme';
+import { colors, space, type } from '../theme';
 
 type DetailNavProp = NativeStackNavigationProp<RootStackParamList, 'CourseDetail'>;
 type DetailRouteProp = RouteProp<RootStackParamList, 'CourseDetail'>;
@@ -39,7 +40,9 @@ function ReviewsCard({ reviews, avgRating }: { reviews: Review[]; avgRating: num
   }
   return (
     <Card>
-      <CardTitle right={avgRating !== null ? <Badge label={`★ ${avgRating.toFixed(1)} · ${reviews.length}개`} tone="warning" /> : null}>
+      <CardTitle
+        right={avgRating !== null ? <Badge label={`★ ${avgRating.toFixed(1)} · ${reviews.length}개`} tone="warning" /> : null}
+      >
         리뷰
       </CardTitle>
       {reviews.map((review, i) => (
@@ -76,48 +79,54 @@ export function CourseDetailScreen() {
     useCallback(() => {
       let active = true;
       getReviewsForCourse(courseId)
-        .then((list) => { if (active) setReviews(list); })
+        .then((list) => {
+          if (active) setReviews(list);
+        })
         .catch(() => {});
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }, [courseId]),
   );
 
   if (status === 'loading' || !course) {
     return (
-      <View style={styles.center}>
-        {status === 'missing' ? (
-          <>
-            <Text style={styles.centerText}>코스를 찾을 수 없어요.</Text>
-            <Button title="돌아가기" variant="ghost" onPress={() => navigation.goBack()} />
-          </>
-        ) : (
-          <ActivityIndicator color={colors.brand} />
-        )}
-      </View>
+      <Screen>
+        <View style={styles.center}>
+          {status === 'missing' ? (
+            <>
+              <Text style={styles.centerText}>코스를 찾을 수 없어요.</Text>
+              <Button title="돌아가기" variant="ghost" onPress={() => navigation.goBack()} />
+            </>
+          ) : (
+            <ActivityIndicator color={colors.brand} />
+          )}
+        </View>
+      </Screen>
     );
   }
 
-  const accent = accentFor(course.theme);
   const avgRating = averageFromReviews(reviews);
   // 서버가 계산한 평균이 기준. 서버 연결이 없을 때만 기기에 저장된 리뷰 평균을 쓴다.
-  const effectiveRating = course.averageRating > 0 ? course.averageRating : avgRating ?? 0;
+  const effectiveRating = course.averageRating > 0 ? course.averageRating : (avgRating ?? 0);
   const tripickScore = calculateTripickScore({ ...course, averageRating: effectiveRating });
   const trustScore = calculateTrustScore(course, reviews);
 
   return (
-    <View style={styles.root}>
+    <Screen photoHeader>
       <ScrollView style={styles.flex} showsVerticalScrollIndicator={false}>
         <DetailHeader course={course} onBack={() => navigation.goBack()} />
 
         <View style={styles.body}>
+          <CourseMapPreview spots={course.spots} height={232} />
+          <SpotList spots={course.spots} />
+
           {course.performers > 0 ? (
             <ScoreCard result={tripickScore} completionRate={course.completionRate} />
           ) : (
             <Card style={styles.firstCard}>
-              <Text style={styles.firstTitle}>🚩 아직 아무도 걷지 않은 코스</Text>
-              <Text style={styles.firstText}>
-                첫 수행자가 되어 보세요. GPS로 검증된 수행 기록이 쌓이면 TRIPICK 점수가 계산됩니다.
-              </Text>
+              <Text style={styles.firstTitle}>첫 번째 여행자가 되어 보세요</Text>
+              <Text style={styles.firstText}>GPS로 방문을 인증하면 코스 점수에 반영돼요.</Text>
             </Card>
           )}
           <TrustCard result={trustScore} />
@@ -127,15 +136,13 @@ export function CourseDetailScreen() {
               <CardTitle>추천 이유</CardTitle>
               {course.recommendationReasons.map((reason) => (
                 <View key={reason} style={styles.reasonRow}>
-                  <View style={[styles.reasonDot, { backgroundColor: accent }]} />
+                  <View style={[styles.reasonDot, { backgroundColor: colors.text }]} />
                   <Text style={styles.reasonText}>{reason}</Text>
                 </View>
               ))}
             </Card>
           )}
 
-          <CourseMapPreview spots={course.spots} height={232} />
-          <SpotList spots={course.spots} accentColor={accent} />
           <ReviewsCard reviews={reviews} avgRating={avgRating} />
         </View>
       </ScrollView>
@@ -144,23 +151,21 @@ export function CourseDetailScreen() {
         <Button
           title="코스 시작하기"
           subtitle={`${course.spotCount}개 장소 · ${course.distance} · 50m 이내 자동 체크인`}
-          color={accent}
           onPress={() => navigation.navigate('Trace', { courseId: course.id })}
         />
       </BottomBar>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   body: { padding: space.lg, paddingBottom: space.xl },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, backgroundColor: colors.bg },
   centerText: { ...type.body },
 
-  firstCard: { backgroundColor: colors.brandSoft, borderWidth: 1, borderColor: colors.brandBorder },
-  firstTitle: { ...type.headline, fontSize: 15, color: colors.brand },
+  firstCard: { backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.border },
+  firstTitle: { ...type.headline, fontSize: 15, color: colors.text },
   firstText: { ...type.body, fontSize: 13, lineHeight: 20, marginTop: 6 },
 
   reasonRow: { flexDirection: 'row', gap: space.sm, marginBottom: 6 },

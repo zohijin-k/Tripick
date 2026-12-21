@@ -35,9 +35,9 @@ export function useToast() {
 }
 
 const TONES: Record<ToastTone, { bg: string; icon: string }> = {
-  success: { bg: colors.success, icon: '✓' },
-  info: { bg: colors.navy, icon: 'i' },
-  warning: { bg: colors.warning, icon: '!' },
+  success: { bg: colors.text, icon: '✓' },
+  info: { bg: colors.text, icon: 'i' },
+  warning: { bg: colors.text, icon: '!' },
 };
 
 export function Toast({ toast, bottom = 24 }: { toast: ToastState | null; bottom?: number }) {
