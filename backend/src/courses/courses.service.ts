@@ -1,3 +1,6 @@
+import { distanceBetweenMeters } from './scoring/distance';
+import { calculateCompletionRate, reviewWeight, REVIEW_FULL_WEIGHT_COMPLETION } from './scoring/reviews';
+import { calculateTripickScore } from './scoring/ranking';
 import {
   BadRequestException,
   ConflictException,
@@ -33,8 +36,6 @@ interface CachedCourse {
   dto: CourseDto;
 }
 
-const REVIEW_FULL_WEIGHT_COMPLETION = 70;
-const REVIEW_PARTIAL_WEIGHT = 1 / 3;
 /** 앱 TraceScreen의 MAX_HUMAN_SPEED_MPS와 같은 값 (40m/s = 144km/h) */
 const MAX_HUMAN_SPEED_MPS = 40;
 const MAX_HUMAN_SPEED_KMH = MAX_HUMAN_SPEED_MPS * 3.6;
@@ -43,14 +44,6 @@ const CHECK_IN_RADIUS_M = 50;
 const CHECK_IN_DISTANCE_SLACK_M = CHECK_IN_RADIUS_M * 2;
 /** 앱 utils/courseMetrics.ts의 MIN_VERIFIED_PERFORMERS와 같은 값 */
 const MIN_VERIFIED_PERFORMERS = 5;
-const HANOK_CENTER = { lat: 35.8146, lng: 127.1523 };
-const HANOK_CORE_RADIUS_M = 600;
-// 숨은 전주 보너스 = 분산 보너스(한옥 코어 외 코스) + 발굴 보너스(검증된 숨은 스팟)
-const DISPERSION_BONUS = 0.2; // 한옥마을 코어 외 코스 +20%
-const HIDDEN_SPOT_BONUS = 0.1; // 검증된 숨은 스팟 1개당 +10%
-const HIDDEN_SPOT_BONUS_CAP = 0.2; // 발굴 보너스 상한 +20%
-const HIDDEN_SPOT_VERIFY_THRESHOLD = 2; // 코스 제작자를 뺀 GPS 체크인 2회 이상이어야 "검증된" 숨은 스팟
-
 @Injectable()
 export class CoursesService {
   constructor(
@@ -90,7 +83,7 @@ export class CoursesService {
       .map(({ dto }) => {
         const distances = dto.spots
           .filter((spot) => spot.lat != null && spot.lng != null)
-          .map((spot) => this.distanceMeters(lat, lng, spot.lat!, spot.lng!));
+          .map((spot) => distanceBetweenMeters(lat, lng, spot.lat!, spot.lng!));
         const distanceMeters = distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
         const preferenceBonus = user?.travelStyle === dto.theme ? 20 : 0;
         return { ...dto, distanceMeters, preferenceBonus };
@@ -190,7 +183,7 @@ export class CoursesService {
       }
       const now = new Date();
       for (const [count, ids] of traceIdsByCount) {
-        const completionRate = this.completionRate(count, planned.length);
+        const completionRate = calculateCompletionRate(count, planned.length);
         if (completionRate === 100) {
           // 남은 장소를 모두 들렀다면 지금 완주한 것으로 기록하고, 이미 완주 시각이 있으면 그대로 둔다.
           await tx.traceSession.updateMany({ where: { id: { in: ids } }, data: { completionRate } });
@@ -237,7 +230,7 @@ export class CoursesService {
   ) {
     if (!spot.id || (saved.id !== spot.id && saved.sourceSpotId !== spot.id)) return false;
     if (saved.lat == null || saved.lng == null) return true;
-    return this.distanceMeters(saved.lat, saved.lng, spot.lat, spot.lng) <= CHECK_IN_RADIUS_M;
+    return distanceBetweenMeters(saved.lat, saved.lng, spot.lat, spot.lng) <= CHECK_IN_RADIUS_M;
   }
 
   /** 내가 만든 코스만 삭제 가능 (시드 코스는 creatorId가 없어 삭제 불가) */
@@ -269,7 +262,7 @@ export class CoursesService {
       reviews.map((review) => review.userId),
     );
     return reviews.map((review) => {
-      const { completionRate, weight } = this.reviewWeight(
+      const { completionRate, weight } = reviewWeight(
         verifiedSpotsByUser.get(review.userId) ?? 0,
         course._count.spots,
         review.userId === course.creatorId,
@@ -295,7 +288,7 @@ export class CoursesService {
     if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
     const verified = await this.verifiedSpotCountByUser(courseId, [userId]);
     // 저장값은 작성 시점의 기록이다. 공개 지표는 읽을 때 현재 체크인 상태로 다시 계산한다.
-    const { completionRate, weight } = this.reviewWeight(
+    const { completionRate, weight } = reviewWeight(
       verified.get(userId) ?? 0,
       course._count.spots,
       course.creatorId === userId,
@@ -331,7 +324,7 @@ export class CoursesService {
     const distanceMeters =
       dto.distanceMeters ??
       (dto.lat != null && dto.lng != null && spot.lat != null && spot.lng != null
-        ? this.distanceMeters(dto.lat, dto.lng, spot.lat, spot.lng)
+        ? distanceBetweenMeters(dto.lat, dto.lng, spot.lat, spot.lng)
         : isManual
           ? 0
           : null);
@@ -396,7 +389,7 @@ export class CoursesService {
       .filter((checkIn) => !checkIn.isManual && checkIn.spotId !== target.id && checkIn.spot.lat != null && checkIn.spot.lng != null)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
     if (!previous) return;
-    const meters = this.distanceMeters(previous.spot.lat!, previous.spot.lng!, target.lat, target.lng);
+    const meters = distanceBetweenMeters(previous.spot.lat!, previous.spot.lng!, target.lat, target.lng);
     const minimumTravel = Math.max(0, meters - CHECK_IN_DISTANCE_SLACK_M);
     if (minimumTravel === 0) return;
     const seconds = Math.max((now.getTime() - previous.createdAt.getTime()) / 1000, 0.001);
@@ -454,7 +447,7 @@ export class CoursesService {
       tx.courseSpot.count({ where: { courseId } }),
       tx.checkIn.count({ where: { traceSessionId: trace.id } }),
     ]);
-    const completionRate = this.completionRate(checkInCount, spotCount);
+    const completionRate = calculateCompletionRate(checkInCount, spotCount);
     const updated = await tx.traceSession.update({
       where: { id: trace.id },
       data: { completionRate, completedAt: completionRate === 100 ? trace.completedAt ?? new Date() : null },
@@ -566,23 +559,6 @@ export class CoursesService {
     };
   }
 
-  private completionRate(visited: number, total: number) {
-    return total > 0 ? Math.round((visited / total) * 100) : 0;
-  }
-
-  /**
-   * 리뷰 가중치: GPS 체크인이 하나도 없으면(체험 모드만, 초기화 후 포함) 0,
-   * GPS 완주율 70% 이상이면 1, 그 밖에는 1/3. 코스 제작자의 셀프 리뷰는 0.
-   */
-  private reviewWeight(verifiedSpotCount: number, spotCount: number, isCreator: boolean) {
-    const completionRate = this.completionRate(verifiedSpotCount, spotCount);
-    if (isCreator || verifiedSpotCount === 0) return { completionRate, weight: 0 };
-    return {
-      completionRate,
-      weight: completionRate >= REVIEW_FULL_WEIGHT_COMPLETION ? 1 : REVIEW_PARTIAL_WEIGHT,
-    };
-  }
-
   private toCourseDto(course: CourseWithData | (Omit<CourseWithData, 'views'> & { viewerCount: number })) {
     // 제작자 본인의 수행 기록·리뷰는 공개 지표와 점수에 넣지 않는다 (걸어 볼 수는 있다).
     const isCreator = (userId: string) => course.creatorId != null && userId === course.creatorId;
@@ -604,7 +580,7 @@ export class CoursesService {
 
     const weightedReviews = publicReviews.map((review) => ({
       rating: review.rating,
-      ...this.reviewWeight(verifiedSpotCountByUser.get(review.userId) ?? 0, course.spots.length, false),
+      ...reviewWeight(verifiedSpotCountByUser.get(review.userId) ?? 0, course.spots.length, false),
     }));
     const weightSum = weightedReviews.reduce((sum, review) => sum + review.weight, 0);
     const averageRating =
@@ -631,7 +607,7 @@ export class CoursesService {
         }
       }
     }
-    const tripickScore = this.tripickScore(
+    const tripickScore = calculateTripickScore(
       completionRate,
       averageRating,
       performers,
@@ -720,61 +696,5 @@ export class CoursesService {
       completedAt: trace.completedAt?.toISOString() ?? null,
       isDemo: trace.checkIns.length > 0 && trace.checkIns.every((checkIn) => checkIn.isManual),
     };
-  }
-
-  private tripickScore(
-    completionRate: number,
-    averageRating: number,
-    performers: number,
-    spots: { id: string; lat: number | null; lng: number | null; isHidden: boolean }[],
-    verifiedCheckInCountBySpot: Map<string, number>,
-  ) {
-    const performerScore = Math.min(100, Number(((Math.log10(performers + 1) / Math.log10(100)) * 100).toFixed(2)));
-    const ratingScore = Number(((averageRating / 5) * 100).toFixed(2));
-    const baseScore = 0.5 * completionRate + 0.3 * ratingScore + 0.2 * performerScore;
-
-    // 숨은 전주 보너스: 분산(한옥 코어 외) + 발굴(검증된 숨은 스팟)
-    const dispersionBonus = this.isHanokCoreCourse(spots) ? 0 : DISPERSION_BONUS;
-    // 숨은 스팟 = isHidden으로 명시된 유저 발굴 스팟, 타인 GPS 체크인 임계치 이상이면 "검증됨"
-    const verifiedHiddenSpotCount = spots.filter(
-      (spot) =>
-        spot.isHidden &&
-        (verifiedCheckInCountBySpot.get(spot.id) ?? 0) >= HIDDEN_SPOT_VERIFY_THRESHOLD,
-    ).length;
-    const discoveryBonus = Math.min(HIDDEN_SPOT_BONUS_CAP, verifiedHiddenSpotCount * HIDDEN_SPOT_BONUS);
-    const hiddenBonus = Number((dispersionBonus + discoveryBonus).toFixed(2));
-
-    const totalScore = Number(Math.min(100, baseScore * (1 + hiddenBonus)).toFixed(2));
-    return {
-      performerScore,
-      ratingScore,
-      dispersionBonus,
-      discoveryBonus,
-      hiddenBonus,
-      verifiedHiddenSpotCount,
-      totalScore,
-    };
-  }
-
-  private isHanokCoreCourse(spots: { lat: number | null; lng: number | null }[]) {
-    const withCoords = spots.filter(
-      (spot): spot is { lat: number; lng: number } => spot.lat != null && spot.lng != null,
-    );
-    if (withCoords.length === 0) return false;
-    const inCore = withCoords.filter(
-      (spot) => this.distanceMeters(HANOK_CENTER.lat, HANOK_CENTER.lng, spot.lat, spot.lng) <= HANOK_CORE_RADIUS_M,
-    ).length;
-    return inCore / withCoords.length > 0.5;
-  }
-
-  private distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number) {
-    const toRad = (value: number) => (value * Math.PI) / 180;
-    const earthRadius = 6371000;
-    const dLat = toRad(lat2 - lat1);
-    const dLng = toRad(lng2 - lng1);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-    return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 }
