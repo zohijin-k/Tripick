@@ -27,7 +27,7 @@
 
 **웹**
 
-| 둘러보기 · 검증 랭킹 | 코스 상세 | 자동 코스 생성 |
+| 둘러보기 (서버 코스) | 미식 시드 코스 상세 | 자동 코스 생성 (TourAPI 관광지) |
 |---|---|---|
 | ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
 
@@ -77,7 +77,7 @@
 | 한국관광공사 관광지 대표 이미지 | 시드 코스와 장소의 대표 사진 |
 | 네이버 지도 좌표 (참고 자료) | 콩나물국밥집·가맥집 등 로컬 스팟 좌표 확정 |
 
-TourAPI는 **백엔드에서만** 호출합니다. 키는 서버 환경변수 `TOUR_API_KEY`로만 관리하고 앱·웹 코드에는 넣지 않습니다. 관광지는 6시간, 축제는 1시간 동안 서버에 캐시합니다.
+TourAPI는 **백엔드에서만** 호출합니다. 전주는 법정동 코드(전북특별자치도 `52`, 완산구 `111`·덕진구 `113`)로 조회합니다. 예전 지역코드(`37`/`12`)로는 일부 항목만 나오기 때문입니다. 키는 서버 환경변수 `TOUR_API_KEY`로만 관리하고 앱·웹 코드에는 넣지 않습니다. 관광지는 6시간, 축제는 1시간 동안 서버에 캐시합니다.
 
 ## 구조
 
@@ -143,7 +143,7 @@ push와 PR마다 GitHub Actions([`ci.yml`](.github/workflows/ci.yml))가 아래 
 | backend | `npm run test:unit` · `npm test` | DB 없는 단위 테스트, 실제 PostgreSQL 대상 API 통합 테스트 |
 
 - 배포: 백엔드는 Render, 웹은 Vercel, DB는 Neon을 씁니다.
-- 서버 유지: Render 무료 인스턴스가 잠들지 않도록 [`keepalive.yml`](.github/workflows/keepalive.yml)이 10분마다 DB를 건드리지 않는 `/api-docs`를 호출합니다.
+- 서버 유지: Render 무료 인스턴스가 잠들지 않도록 [`keepalive.yml`](.github/workflows/keepalive.yml)이 10분마다 DB를 건드리지 않는 `/api-docs`를 호출합니다. 별도로 UptimeRobot이 API와 웹을 5분마다 확인하고, 응답이 없으면 메일로 알립니다.
 
 ## Team Retour
 
