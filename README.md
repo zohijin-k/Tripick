@@ -117,6 +117,10 @@ tripick/
 
 백엔드는 요청 횟수 제한, 보안 헤더(helmet), 입력 검증, scrypt 비밀번호 해싱, 전역 예외 처리를 적용했습니다. 서버에 연결할 수 없을 때 앱과 웹은 내장 예시 데이터로 화면을 유지하고, 웹은 예시라는 안내를 함께 보여 줍니다.
 
+### 서버의 코스 평가 코드
+
+[코스 서비스](backend/src/courses/courses.service.ts)에서 사용자별 기록을 모은 뒤 [리뷰 가중치](backend/src/courses/scoring/reviews.ts)와 [랭킹 점수](backend/src/courses/scoring/ranking.ts)를 계산합니다. [거리 계산](backend/src/courses/scoring/distance.ts)은 주변 검색, 체크인 검증, 분산 보너스 판정에서 공유합니다. 경계값은 [점수 테스트](backend/test/course-scoring.test.mjs)에서 DB 없이 확인할 수 있습니다.
+
 ## 실행 방법
 
 ### 앱
