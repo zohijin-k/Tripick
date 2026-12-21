@@ -171,3 +171,5 @@ DB 없이 순수 함수(비밀번호 해시, TourAPI 매퍼 등)만 확인하려
 | `JWT_SECRET` | (개발 전용 기본값) | `NODE_ENV=production`에서는 32자 이상이 없으면 서버가 시작하지 않습니다. |
 | `THROTTLE_GLOBAL_LIMIT` | `300` | IP당 분당 전체 요청 한도 |
 | `THROTTLE_AUTH_LIMIT` | `20` | IP당 분당 `/auth/register`·`/auth/login`·`/auth/dev-login` 한도 |
+
+배포 확인: 2026-12-21 Render 운영 백엔드 재배포.
