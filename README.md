@@ -14,7 +14,7 @@ TRIPICK은 사용자가 코스를 만들고, 다른 사용자가 **실제로 걸
 | 웹 | https://tripick.vercel.app |
 | API (공개 베타) | https://tripick-api.onrender.com/api |
 | Swagger 문서 | https://tripick-api.onrender.com/api-docs |
-| 안드로이드 앱 | (스토어 심사 중 — 출시 후 링크 추가) |
+| 안드로이드 앱 | https://onesto.re/0001008195 (원스토어) |
 
 > 📍 **전주에 없어도 체험할 수 있어요** — 앱의 코스 수행 화면에서 **체험 모드**를 켜면 GPS 없이 가상 이동으로 체크인 → 완주 → 리뷰 → 랭킹 반영까지 전체 흐름을 경험할 수 있습니다. (체험 체크인은 실제 GPS 기록과 구분 저장되어 랭킹 신뢰도를 해치지 않습니다)
 
@@ -87,6 +87,7 @@ npm run start:dev
 ```
 
 서버 `http://localhost:3000/api` · Swagger `http://localhost:3000/api-docs`
+테스트는 임시 PostgreSQL에 연결해 실행합니다: `TEST_DATABASE_URL=postgresql://… npm test` ([안내](backend/README.md#테스트))
 PostgreSQL·Prisma·JWT 로컬 셋업과 Neon 운영 DB 연결: [`backend/README.local-setup.md`](backend/README.local-setup.md)
 
 ### 웹 (React + Vite)

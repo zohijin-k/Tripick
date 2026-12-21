@@ -3,6 +3,8 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsLatitude,
+  IsLongitude,
   IsNumber,
   IsOptional,
   IsString,
@@ -25,9 +27,11 @@ export class SpotDto {
   category?: string;
 
   @IsNumber()
+  @IsLatitude()
   lat!: number;
 
   @IsNumber()
+  @IsLongitude()
   lng!: number;
 
   @IsOptional()
@@ -136,10 +140,12 @@ export class RateCheckInDto {
 export class NearbyCourseQueryDto {
   @Type(() => Number)
   @IsNumber()
+  @IsLatitude()
   lat!: number;
 
   @Type(() => Number)
   @IsNumber()
+  @IsLongitude()
   lng!: number;
 
   @IsOptional()

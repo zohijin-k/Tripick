@@ -588,8 +588,10 @@ export function TraceScreen() {
       if (!ratingPrompt) return;
       const { spotId, name } = ratingPrompt;
       setRatingPrompt(null);
-      await rateSpotCheckIn({ courseId, spotId, rating });
-      setCheckInNotice(`${name} · 별점 ${rating}점 저장 완료`);
+      const saved = await rateSpotCheckIn({ courseId, spotId, rating });
+      setCheckInNotice(
+        saved ? `${name} · 별점 ${rating}점 저장 완료` : `${name} · 별점을 저장하지 못했어요`,
+      );
       setTimeout(() => setCheckInNotice(null), 2000);
     },
     [courseId, ratingPrompt],
@@ -666,8 +668,11 @@ export function TraceScreen() {
           text: '초기화',
           style: 'destructive',
           onPress: async () => {
-            await clearTraceProgress(courseId);
-            setVisitedSpotIds([]);
+            if (await clearTraceProgress(courseId)) {
+              setVisitedSpotIds([]);
+            } else {
+              Alert.alert('초기화하지 못했어요', '서버에 연결한 뒤 다시 시도해 주세요. 방문 기록은 그대로 있습니다.');
+            }
           },
         },
       ],

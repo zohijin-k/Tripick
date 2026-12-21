@@ -68,6 +68,12 @@ export class CoursesController {
     return this.coursesService.getTrace(id, user.id);
   }
 
+  @Delete(':id/trace')
+  @UseGuards(JwtAuthGuard)
+  resetTrace(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.coursesService.resetTrace(id, user.id);
+  }
+
   @Post(':id/checkins')
   @UseGuards(JwtAuthGuard)
   checkIn(

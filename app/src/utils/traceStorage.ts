@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { checkInSpot, completeTrace, fetchTraceProgress } from '../api/backendApi';
+import { checkInSpot, completeTrace, fetchTraceProgress, isBackendAvailable, resetTrace } from '../api/backendApi';
 
 const key = (courseId: string) => `trace_progress_${courseId}`;
 
@@ -29,12 +29,18 @@ export async function saveTraceProgress(
   }
 }
 
-/** Remove saved progress so the user can restart the course. */
-export async function clearTraceProgress(courseId: string): Promise<void> {
+/**
+ * Remove saved progress so the user can restart the course.
+ * 서버 기록이 남으면 다음에 열 때 되살아나므로, 서버에서 지운 뒤에만 기기 기록을 지운다.
+ * 서버를 쓰지 않는 상태(주소 미설정·계정 삭제)라면 기기 기록만 지운다.
+ */
+export async function clearTraceProgress(courseId: string): Promise<boolean> {
+  if ((await isBackendAvailable()) && !(await resetTrace(courseId))) return false;
   try {
     await AsyncStorage.removeItem(key(courseId));
+    return true;
   } catch {
-    // silently ignore
+    return false;
   }
 }
 

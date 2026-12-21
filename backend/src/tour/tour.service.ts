@@ -29,11 +29,16 @@ export interface JeonjuFestivalsResult {
 /** TourAPI 키 미설정 또는 외부 API 호출 실패를 나타내는 에러. 컨트롤러에서 503으로 변환한다. */
 export class TourApiUnavailableError extends Error {}
 
-function formatYyyymmdd(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
+const KST_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** 축제 날짜는 한국 날짜 기준이다. 서버(UTC)의 날짜를 쓰면 오전 9시까지 어제로 계산된다. */
+export function formatYyyymmdd(date: Date): string {
+  return KST_DATE.format(date).replace(/-/g, '');
 }
 
 @Injectable()

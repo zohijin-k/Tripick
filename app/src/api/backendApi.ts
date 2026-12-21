@@ -92,26 +92,41 @@ async function requestJson<T>(
     ...(options.headers as Record<string, string> | undefined),
   };
 
+  let token: string | null = null;
   if (options.auth) {
-    const token = await ensureToken();
+    token = await ensureToken();
     if (!token) return null;
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const send = async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(`${baseUrl}${path}`, {
+        ...options,
+        headers,
+        signal: options.signal ?? controller.signal,
+      });
+      return { status: response.status, body: response.ok ? ((await response.json()) as T) : null };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
   try {
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers,
-      signal: options.signal ?? controller.signal,
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as T;
+    let result = await send();
+    // 토큰은 30일 뒤 만료된다. 같은 기기 ID로 다시 로그인해 한 번만 재시도한다.
+    if (result.status === 401 && token) {
+      if ((await AsyncStorage.getItem(TOKEN_KEY)) === token) await AsyncStorage.removeItem(TOKEN_KEY);
+      const renewed = await ensureToken();
+      if (!renewed) return null;
+      headers.Authorization = `Bearer ${renewed}`;
+      result = await send();
+    }
+    return result.body;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -225,6 +240,11 @@ export async function isBackendAccountDisabled(): Promise<boolean> {
   return (await AsyncStorage.getItem(ACCOUNT_DISABLED_KEY)) === 'true';
 }
 
+/** 서버 주소가 설정돼 있고 계정을 삭제하지 않은 상태인지 (연결 성공 여부는 아님) */
+export async function isBackendAvailable(): Promise<boolean> {
+  return getBaseUrl() !== null && !(await isBackendAccountDisabled());
+}
+
 export async function enableBackendAccount(): Promise<void> {
   await AsyncStorage.removeItem(ACCOUNT_DISABLED_KEY);
 }
@@ -315,6 +335,15 @@ export async function completeTrace(courseId: string): Promise<TraceResponse | n
     method: 'POST',
     auth: true,
   });
+}
+
+/** 서버에 저장된 내 체크인을 지우고 처음부터 다시 시작한다. */
+export async function resetTrace(courseId: string): Promise<boolean> {
+  const result = await requestJson<TraceResponse>(`/courses/${encodeURIComponent(courseId)}/trace`, {
+    method: 'DELETE',
+    auth: true,
+  });
+  return result !== null;
 }
 
 /** 체크인(방문 검증)한 스팟에만 별점 저장 가능 — 서버가 체크인 여부를 강제함 */

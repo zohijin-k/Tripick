@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from 'crypto';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { DevLoginDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto';
 
@@ -12,16 +13,19 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
-    const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    const email = dto.email.toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new ConflictException('이미 가입된 이메일입니다.');
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email.toLowerCase(),
-        nickname: dto.nickname,
-        passwordHash: this.hashPassword(dto.password),
-      },
-    });
+    const user = await this.prisma.user
+      .create({ data: { email, nickname: dto.nickname, passwordHash: this.hashPassword(dto.password) } })
+      .catch((error: unknown) => {
+        // 확인과 저장 사이에 같은 이메일이 먼저 가입한 경우
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new ConflictException('이미 가입된 이메일입니다.');
+        }
+        throw error;
+      });
     return this.issueToken(user.id, user.email, user.nickname);
   }
 
