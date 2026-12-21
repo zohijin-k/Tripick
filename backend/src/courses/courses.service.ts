@@ -523,11 +523,25 @@ export class CoursesService {
 
   private async listCourses(): Promise<CachedCourse[]> {
     return this.courseListCache.getOrCompute(async () => {
-      const courses = await this.prisma.course.findMany({
-        include: this.courseInclude(),
-        orderBy: { createdAt: 'desc' },
-      });
-      return courses.map((course) => ({ creatorId: course.creatorId, dto: this.toCourseDto(course) }));
+      // CourseView의 기본 키가 (courseId, userId)라 한 행이 한 명이다.
+      // 코스 목록과 조회 수를 같은 스냅샷에서 읽고, 제작자가 없는 시드 코스도 센다.
+      const [courses, counts] = await this.prisma.$transaction([
+        this.prisma.course.findMany({
+          include: this.scoreInclude(),
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.prisma.$queryRaw<{ courseId: string; viewers: bigint }[]>`
+          SELECT v."courseId", count(*) AS viewers
+          FROM "CourseView" v JOIN "Course" c ON c.id = v."courseId"
+          WHERE v."userId" IS DISTINCT FROM c."creatorId"
+          GROUP BY v."courseId"
+        `,
+      ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+      const viewers = new Map(counts.map(row => [row.courseId, Number(row.viewers)]));
+      return courses.map(course => ({
+        creatorId: course.creatorId,
+        dto: this.toCourseDto({ ...course, viewerCount: viewers.get(course.id) ?? 0 }),
+      }));
     });
   }
 
@@ -536,10 +550,13 @@ export class CoursesService {
   }
 
   private courseInclude() {
+    return { ...this.scoreInclude(), views: { select: { userId: true } } };
+  }
+
+  private scoreInclude() {
     return {
       spots: { orderBy: { order: 'asc' as const } },
       reviews: { select: { userId: true, rating: true } },
-      views: { select: { userId: true } },
       traces: {
         select: {
           userId: true,
@@ -566,7 +583,7 @@ export class CoursesService {
     };
   }
 
-  private toCourseDto(course: CourseWithData) {
+  private toCourseDto(course: CourseWithData | (Omit<CourseWithData, 'views'> & { viewerCount: number })) {
     // 제작자 본인의 수행 기록·리뷰는 공개 지표와 점수에 넣지 않는다 (걸어 볼 수는 있다).
     const isCreator = (userId: string) => course.creatorId != null && userId === course.creatorId;
     const publicTraces = course.traces.filter((trace) => !isCreator(trace.userId));
@@ -653,7 +670,9 @@ export class CoursesService {
       averageRating,
       performers,
       /** 상세를 본 고유 사용자 수 (제작자 제외) — 점수·수행자 수가 같을 때 정렬 기준 */
-      viewerCount: course.views.filter((view) => !isCreator(view.userId)).length,
+      viewerCount: 'viewerCount' in course
+        ? course.viewerCount
+        : course.views.filter((view) => !isCreator(view.userId)).length,
       /** 앱 isVerifiedCourse와 같은 기준: 수행자 5명 이상 + 평점 있음 */
       isVerified: performers >= MIN_VERIFIED_PERFORMERS && averageRating > 0,
       tripickScore,
