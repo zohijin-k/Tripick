@@ -9,7 +9,7 @@ import { AuthService } from './auth.service';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('jwt.secret') ?? 'tripick-local-dev-secret',
+        secret: configService.getOrThrow<string>('jwt.secret'),
         signOptions: { expiresIn: '30d' },
       }),
     }),

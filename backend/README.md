@@ -69,8 +69,10 @@ backend/
 
 ### `GET /api/health`
 
+DB에 `SELECT 1`을 보내 연결까지 확인합니다. DB가 응답하지 않으면 503과 `"db": "down"`을 반환합니다.
+
 ```json
-{ "status": "ok", "service": "tripick-backend" }
+{ "status": "ok", "service": "tripick-backend", "db": "up" }
 ```
 
 ### `GET /api/tour/spots/jeonju`
@@ -81,8 +83,8 @@ Query:
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `contentTypes` | `12,14` | 콤마로 구분된 TourAPI contentTypeId 목록 |
-| `page` | `1` | 페이지 번호 |
+| `contentTypes` | `12,14` | 콤마로 구분된 TourAPI contentTypeId 목록 (`12,14,15,25,28,32,38,39` 중, 중복 제거 후 최대 8개 — 그 밖의 값은 400) |
+| `page` | `1` | 페이지 번호 (최대 100) |
 | `pageSize` | `50` | 페이지당 개수 (최대 100) |
 
 성공 응답:
@@ -158,4 +160,14 @@ docker run -d --rm --name tripick-test-db -p 127.0.0.1:55432:5432 \
 TEST_DATABASE_URL="postgresql://tripick:tripick@127.0.0.1:55432/tripick_test?schema=public" npm test
 ```
 
-코스 수정 권한, 다른 사용자의 체크인 보존, 50m·144km/h 체크인 제한, TRIPICK Score 산정식, 중복 가입과 탈퇴 계정 처리를 확인합니다.
+코스 수정 권한, 다른 사용자의 체크인 보존, 50m·144km/h 체크인 제한과 서버측 이동 속도 검증, TRIPICK Score 산정식(제작자 셀프 기록 제외·리뷰 가중치), 요청 제한, 입력값 검증, 중복 가입과 탈퇴 계정 처리를 확인합니다.
+
+DB 없이 순수 함수(비밀번호 해시, TourAPI 매퍼 등)만 확인하려면 `npm run test:unit`을 실행합니다.
+
+### 운영 관련 환경 변수
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `JWT_SECRET` | (개발 전용 기본값) | `NODE_ENV=production`에서는 32자 이상이 없으면 서버가 시작하지 않습니다. |
+| `THROTTLE_GLOBAL_LIMIT` | `300` | IP당 분당 전체 요청 한도 |
+| `THROTTLE_AUTH_LIMIT` | `20` | IP당 분당 `/auth/register`·`/auth/login`·`/auth/dev-login` 한도 |

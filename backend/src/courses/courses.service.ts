@@ -1,57 +1,99 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { CourseListCache } from '../common/cache/course-list-cache.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CheckInDto, CreateCourseDto, CreateReviewDto, SpotDto } from './dto/course.dto';
 
-type CourseWithData = Awaited<ReturnType<CoursesService['loadCourse']>>;
+type Tx = Prisma.TransactionClient;
+/**
+ * 랭킹 정렬: TRIPICK 점수 → 수행자 수 → 조회자 수 순으로 비교한다.
+ * 점수가 100점 상한에 함께 걸려 동점이 되면, 더 많이 걸어 보고 더 많이 찾아본 코스가 앞선다.
+ */
+export function compareRanking(
+  a: { tripickScore: { totalScore: number }; performers: number; viewerCount: number },
+  b: { tripickScore: { totalScore: number }; performers: number; viewerCount: number },
+): number {
+  return (
+    b.tripickScore.totalScore - a.tripickScore.totalScore ||
+    b.performers - a.performers ||
+    b.viewerCount - a.viewerCount
+  );
+}
+
+type CourseWithData = NonNullable<Awaited<ReturnType<CoursesService['loadCourse']>>>;
+type CourseDto = ReturnType<CoursesService['toCourseDto']>;
+interface CachedCourse {
+  creatorId: string | null;
+  dto: CourseDto;
+}
 
 const REVIEW_FULL_WEIGHT_COMPLETION = 70;
-const MAX_HUMAN_SPEED_KMH = 144;
+const REVIEW_PARTIAL_WEIGHT = 1 / 3;
+/** 앱 TraceScreen의 MAX_HUMAN_SPEED_MPS와 같은 값 (40m/s = 144km/h) */
+const MAX_HUMAN_SPEED_MPS = 40;
+const MAX_HUMAN_SPEED_KMH = MAX_HUMAN_SPEED_MPS * 3.6;
 const CHECK_IN_RADIUS_M = 50;
+/** 두 장소 모두 반경 50m 안에서 체크인할 수 있으므로 장소 간 거리에서 최대 100m를 빼고 속도를 본다. */
+const CHECK_IN_DISTANCE_SLACK_M = CHECK_IN_RADIUS_M * 2;
+/** 앱 utils/courseMetrics.ts의 MIN_VERIFIED_PERFORMERS와 같은 값 */
+const MIN_VERIFIED_PERFORMERS = 5;
 const HANOK_CENTER = { lat: 35.8146, lng: 127.1523 };
 const HANOK_CORE_RADIUS_M = 600;
 // 숨은 전주 보너스 = 분산 보너스(한옥 코어 외 코스) + 발굴 보너스(검증된 숨은 스팟)
 const DISPERSION_BONUS = 0.2; // 한옥마을 코어 외 코스 +20%
 const HIDDEN_SPOT_BONUS = 0.1; // 검증된 숨은 스팟 1개당 +10%
 const HIDDEN_SPOT_BONUS_CAP = 0.2; // 발굴 보너스 상한 +20%
-const HIDDEN_SPOT_VERIFY_THRESHOLD = 2; // GPS 체크인 2회 이상(발굴자 외 1명 이상)이어야 "검증된" 숨은 스팟
+const HIDDEN_SPOT_VERIFY_THRESHOLD = 2; // 코스 제작자를 뺀 GPS 체크인 2회 이상이어야 "검증된" 숨은 스팟
 
 @Injectable()
 export class CoursesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly courseListCache: CourseListCache,
+  ) {}
 
+  /** 전체 코스: 검증 랭킹(수행자 5명↑·평점 있음) 코스가 먼저, 그 안에서 랭킹 순 */
   async findAll() {
-    const courses = await this.prisma.course.findMany({
-      include: this.courseInclude(),
-      orderBy: { createdAt: 'desc' },
-    });
+    const courses = await this.listCourses();
+    return [...courses]
+      .sort((a, b) => Number(b.dto.isVerified) - Number(a.dto.isVerified) || compareRanking(a.dto, b.dto))
+      .map((course) => course.dto);
+  }
+
+  /** 검증 랭킹: 앱과 같은 기준(수행자 5명 이상 + 평점 있음)을 통과한 코스만 점수 순 */
+  async findRanking() {
+    const courses = await this.listCourses();
     return courses
-      .map((course) => this.toCourseDto(course))
-      .sort((a, b) => b.tripickScore.totalScore - a.tripickScore.totalScore);
+      .filter((course) => course.dto.isVerified)
+      .sort((a, b) => compareRanking(a.dto, b.dto))
+      .map((course) => course.dto);
   }
 
   async findMine(userId: string) {
-    const courses = await this.prisma.course.findMany({
-      where: { creatorId: userId },
-      include: this.courseInclude(),
-      orderBy: { createdAt: 'desc' },
-    });
-    return courses.map((course) => this.toCourseDto(course));
+    const courses = await this.listCourses();
+    return courses.filter((course) => course.creatorId === userId).map((course) => course.dto);
   }
 
   async findNearby(userId: string, lat: number, lng: number, radius: number) {
     const [user, courses] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: userId } }),
-      this.prisma.course.findMany({ include: this.courseInclude() }),
+      this.prisma.user.findUnique({ where: { id: userId }, select: { travelStyle: true } }),
+      this.listCourses(),
     ]);
 
     return courses
-      .map((course) => {
-        const distances = course.spots
+      .map(({ dto }) => {
+        const distances = dto.spots
           .filter((spot) => spot.lat != null && spot.lng != null)
           .map((spot) => this.distanceMeters(lat, lng, spot.lat!, spot.lng!));
         const distanceMeters = distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
-        const preferenceBonus = user?.travelStyle === course.theme ? 20 : 0;
-        return { ...this.toCourseDto(course), distanceMeters, preferenceBonus };
+        const preferenceBonus = user?.travelStyle === dto.theme ? 20 : 0;
+        return { ...dto, distanceMeters, preferenceBonus };
       })
       .filter((course) => course.distanceMeters <= radius)
       .sort((a, b) =>
@@ -60,6 +102,23 @@ export class CoursesService {
         b.tripickScore.totalScore - a.tripickScore.totalScore,
       )
       .slice(0, 5);
+  }
+
+  /**
+   * 코스 상세를 본 사람으로 기록한다 (동점 정렬용). 같은 사람은 한 번만, 제작자 본인은 세지 않는다.
+   * 순위 계산에만 쓰이고 즉시성이 필요 없어, 목록 캐시는 비우지 않는다 (최대 30초 뒤 반영).
+   */
+  async recordView(courseId: string, userId: string) {
+    const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { creatorId: true } });
+    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
+    if (course.creatorId !== userId) {
+      await this.prisma.courseView.upsert({
+        where: { courseId_userId: { courseId, userId } },
+        create: { courseId, userId },
+        update: {},
+      });
+    }
+    return { recorded: course.creatorId !== userId };
   }
 
   async findOne(id: string) {
@@ -87,6 +146,7 @@ export class CoursesService {
     };
 
     if (!existing) {
+      // 같은 ID로 동시에 만들면 한쪽은 P2002 → 전역 필터가 409로 응답한다.
       const created = await this.prisma.course.create({
         data: {
           ...(dto.id ? { id: dto.id } : {}),
@@ -96,6 +156,7 @@ export class CoursesService {
         },
         include: this.courseInclude(),
       });
+      this.courseListCache.invalidate();
       return this.toCourseDto(created);
     }
 
@@ -111,6 +172,8 @@ export class CoursesService {
     });
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // 진행 중인 체크인과 엇갈리지 않도록 이 코스의 트레이스를 먼저 잠근다 (체크인도 트레이스를 먼저 잠근다).
+      await tx.$queryRaw`SELECT id FROM "TraceSession" WHERE "courseId" = ${existing.id} ORDER BY id FOR UPDATE`;
       await tx.courseSpot.deleteMany({ where: { id: { in: remaining.map((spot) => spot.id) } } });
       for (const { id, data } of planned) {
         if (id) await tx.courseSpot.update({ where: { id }, data });
@@ -125,12 +188,22 @@ export class CoursesService {
       for (const { id, _count } of traces) {
         traceIdsByCount.set(_count.checkIns, [...(traceIdsByCount.get(_count.checkIns) ?? []), id]);
       }
+      const now = new Date();
       for (const [count, ids] of traceIdsByCount) {
-        const completionRate = Math.round((count / planned.length) * 100);
-        await tx.traceSession.updateMany({
-          where: { id: { in: ids } },
-          data: { completionRate, ...(completionRate === 100 ? {} : { completedAt: null }) },
-        });
+        const completionRate = this.completionRate(count, planned.length);
+        if (completionRate === 100) {
+          // 남은 장소를 모두 들렀다면 지금 완주한 것으로 기록하고, 이미 완주 시각이 있으면 그대로 둔다.
+          await tx.traceSession.updateMany({ where: { id: { in: ids } }, data: { completionRate } });
+          await tx.traceSession.updateMany({
+            where: { id: { in: ids }, completedAt: null },
+            data: { completedAt: now },
+          });
+        } else {
+          await tx.traceSession.updateMany({
+            where: { id: { in: ids } },
+            data: { completionRate, completedAt: null },
+          });
+        }
       }
       return tx.course.update({
         where: { id: existing.id },
@@ -138,6 +211,7 @@ export class CoursesService {
         include: this.courseInclude(),
       });
     });
+    this.courseListCache.invalidate();
     return this.toCourseDto(updated);
   }
 
@@ -168,68 +242,72 @@ export class CoursesService {
 
   /** 내가 만든 코스만 삭제 가능 (시드 코스는 creatorId가 없어 삭제 불가) */
   async remove(courseId: string, userId: string) {
-    const course = await this.prisma.course.findUnique({ where: { id: courseId } });
+    const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { creatorId: true } });
     if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
     if (course.creatorId !== userId) {
       throw new ForbiddenException('내가 만든 코스만 삭제할 수 있습니다.');
     }
     await this.prisma.course.delete({ where: { id: courseId } });
+    this.courseListCache.invalidate();
     return { deleted: true };
   }
 
+  /** 리뷰의 완주율·가중치는 저장값이 아니라 작성자의 현재 GPS 체크인 상태로 계산해 내려준다. */
   async getReviews(courseId: string) {
-    await this.assertCourse(courseId);
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { creatorId: true, _count: { select: { spots: true } } },
+    });
+    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
     const reviews = await this.prisma.review.findMany({
       where: { courseId },
       include: { user: { select: { nickname: true } } },
       orderBy: { createdAt: 'desc' },
     });
-    return reviews.map((review) => ({
-      id: review.id,
-      courseId: review.courseId,
-      rating: review.rating,
-      comment: review.comment,
-      completionRate: review.completionRate,
-      weight: review.weight,
-      authorName: review.user.nickname,
-      createdAt: review.createdAt.toISOString(),
-    }));
+    const verifiedSpotsByUser = await this.verifiedSpotCountByUser(
+      courseId,
+      reviews.map((review) => review.userId),
+    );
+    return reviews.map((review) => {
+      const { completionRate, weight } = this.reviewWeight(
+        verifiedSpotsByUser.get(review.userId) ?? 0,
+        course._count.spots,
+        review.userId === course.creatorId,
+      );
+      return {
+        id: review.id,
+        courseId: review.courseId,
+        rating: review.rating,
+        comment: review.comment,
+        completionRate,
+        weight,
+        authorName: review.user.nickname,
+        createdAt: review.createdAt.toISOString(),
+      };
+    });
   }
 
   async createReview(courseId: string, userId: string, dto: CreateReviewDto) {
-    const course = await this.loadCourse(courseId);
-    if (!course) throw new NotFoundException('Course not found.');
-    const trace = await this.prisma.traceSession.findUnique({
-      where: { courseId_userId: { courseId, userId } },
-      include: { checkIns: true },
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { creatorId: true, _count: { select: { spots: true } } },
     });
-    const verifiedSpotCount = new Set(
-      trace?.checkIns.filter((checkIn) => !checkIn.isManual).map((checkIn) => checkIn.spotId) ?? [],
-    ).size;
-    const isDemoOnly = Boolean(trace?.checkIns.length) && verifiedSpotCount === 0;
-    const completionRate = course.spots.length > 0
-      ? Math.round((verifiedSpotCount / course.spots.length) * 100)
-      : 0;
-    const weight = isDemoOnly
-      ? 0
-      : completionRate >= REVIEW_FULL_WEIGHT_COMPLETION ? 1 : 1 / 3;
-    return this.prisma.review.upsert({
+    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
+    const verified = await this.verifiedSpotCountByUser(courseId, [userId]);
+    // 저장값은 작성 시점의 기록이다. 공개 지표는 읽을 때 현재 체크인 상태로 다시 계산한다.
+    const { completionRate, weight } = this.reviewWeight(
+      verified.get(userId) ?? 0,
+      course._count.spots,
+      course.creatorId === userId,
+    );
+    const data = { rating: dto.rating, comment: dto.comment ?? '', completionRate, weight };
+    const review = await this.prisma.review.upsert({
       where: { courseId_userId: { courseId, userId } },
-      update: {
-        rating: dto.rating,
-        comment: dto.comment ?? '',
-        completionRate,
-        weight,
-      },
-      create: {
-        courseId,
-        userId,
-        rating: dto.rating,
-        comment: dto.comment ?? '',
-        completionRate,
-        weight,
-      },
+      update: data,
+      create: { courseId, userId, ...data },
     });
+    this.courseListCache.invalidate();
+    return review;
   }
 
   async getTrace(courseId: string, userId: string) {
@@ -239,9 +317,8 @@ export class CoursesService {
   }
 
   async checkIn(courseId: string, userId: string, dto: CheckInDto) {
-    const course = await this.loadCourse(courseId);
-    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
-    const spot = course.spots.find((item) => item.id === dto.spotId || item.sourceSpotId === dto.spotId);
+    const spots = await this.loadSpots(courseId);
+    const spot = spots.find((item) => item.id === dto.spotId || item.sourceSpotId === dto.spotId);
     if (!spot) throw new NotFoundException('체크인할 장소를 찾을 수 없습니다.');
 
     const isManual = dto.isManual === true;
@@ -258,6 +335,7 @@ export class CoursesService {
         : isManual
           ? 0
           : null);
+    const speedKmh = dto.speedKmh ?? null;
     if (!isManual) {
       if (distanceMeters == null) {
         throw new BadRequestException('체크인 거리 정보가 없어 GPS 체크인을 검증할 수 없습니다.');
@@ -265,78 +343,100 @@ export class CoursesService {
       if (distanceMeters > CHECK_IN_RADIUS_M) {
         throw new BadRequestException(`체크인 가능 거리(${CHECK_IN_RADIUS_M}m)를 벗어났습니다. 현재 거리: ${Math.round(distanceMeters)}m`);
       }
-    }
-
-    const trace = await this.getOrCreateTrace(courseId, userId);
-    let speedKmh = dto.speedKmh ?? null;
-    if (speedKmh == null && dto.lat != null && dto.lng != null) {
-      // 구버전 APK 하위호환: 과거 저장분에 좌표가 남아 있으면 속도 계산
-      const last = trace.checkIns
-        .filter((checkIn) => !checkIn.isManual && checkIn.lat != null && checkIn.lng != null)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-      if (last && last.lat != null && last.lng != null) {
-        speedKmh = this.speedKmh(last.lat, last.lng, dto.lat, dto.lng, last.createdAt, new Date());
+      if (speedKmh != null && speedKmh > MAX_HUMAN_SPEED_KMH) {
+        throw new BadRequestException('비정상 이동 속도가 감지되어 체크인을 거부했습니다.');
       }
     }
-    if (!isManual && speedKmh != null && speedKmh > MAX_HUMAN_SPEED_KMH) {
-      throw new BadRequestException('비정상 이동 속도가 감지되어 체크인을 거부했습니다.');
-    }
 
-    const existingCheckIn = trace.checkIns.find((checkIn) => checkIn.spotId === spot.id);
-    if (isManual && existingCheckIn && !existingCheckIn.isManual) {
-      return this.refreshTrace(courseId, userId);
-    }
+    await this.getOrCreateTrace(courseId, userId);
+    const result = await this.prisma.$transaction(async (tx) => {
+      // 같은 사용자의 체크인·완주 처리를 한 줄로 세워 완주율과 완주 시각이 어긋나지 않게 한다.
+      const trace = await this.lockTrace(tx, courseId, userId);
+      const checkIns = await tx.checkIn.findMany({
+        where: { traceSessionId: trace.id },
+        select: {
+          spotId: true,
+          isManual: true,
+          createdAt: true,
+          spot: { select: { lat: true, lng: true } },
+        },
+      });
+      const now = new Date();
 
-    // 원좌표(lat/lng)는 어떤 경우에도 저장하지 않는다 (위치정보 미전송·미저장 원칙)
-    await this.prisma.checkIn.upsert({
-      where: { traceSessionId_spotId: { traceSessionId: trace.id, spotId: spot.id } },
-      update: {
-        lat: null,
-        lng: null,
-        distanceMeters,
-        speedKmh,
-        isManual,
-      },
-      create: {
-        traceSessionId: trace.id,
-        spotId: spot.id,
-        lat: null,
-        lng: null,
-        distanceMeters,
-        speedKmh,
-        isManual,
-      },
+      if (!isManual) this.assertPlausibleMove(checkIns, spot, now);
+
+      const existingCheckIn = checkIns.find((checkIn) => checkIn.spotId === spot.id);
+      // 체험 체크인이 이미 GPS로 검증된 기록을 덮어쓰지 않는다.
+      if (!(isManual && existingCheckIn && !existingCheckIn.isManual)) {
+        // 원좌표(lat/lng)는 어떤 경우에도 저장하지 않는다 (위치정보 미전송·미저장 원칙)
+        const data = { lat: null, lng: null, distanceMeters, speedKmh, isManual, createdAt: now };
+        await tx.checkIn.upsert({
+          where: { traceSessionId_spotId: { traceSessionId: trace.id, spotId: spot.id } },
+          update: data,
+          create: { traceSessionId: trace.id, spotId: spot.id, ...data },
+        });
+      }
+      return this.recountTrace(tx, trace, courseId);
     });
+    this.courseListCache.invalidate();
+    return result;
+  }
 
-    return this.refreshTrace(courseId, userId);
+  /**
+   * 직전 GPS 체크인 장소에서 이번 장소까지 저장된 장소 좌표와 체크인 시각으로 이동 속도를 추정한다.
+   * 기기가 보낸 속도와 별개로 서버가 직접 확인하므로, 클라이언트 값을 조작해도 순간이동은 막힌다.
+   */
+  private assertPlausibleMove(
+    checkIns: { spotId: string; isManual: boolean; createdAt: Date; spot: { lat: number | null; lng: number | null } }[],
+    target: { id: string; lat: number | null; lng: number | null },
+    now: Date,
+  ) {
+    if (target.lat == null || target.lng == null) return;
+    const previous = checkIns
+      .filter((checkIn) => !checkIn.isManual && checkIn.spotId !== target.id && checkIn.spot.lat != null && checkIn.spot.lng != null)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    if (!previous) return;
+    const meters = this.distanceMeters(previous.spot.lat!, previous.spot.lng!, target.lat, target.lng);
+    const minimumTravel = Math.max(0, meters - CHECK_IN_DISTANCE_SLACK_M);
+    if (minimumTravel === 0) return;
+    const seconds = Math.max((now.getTime() - previous.createdAt.getTime()) / 1000, 0.001);
+    if (minimumTravel / seconds > MAX_HUMAN_SPEED_MPS) {
+      throw new BadRequestException(
+        '이전 체크인 장소에서 너무 빠르게 이동해 체크인을 보류했습니다. 실제로 이동한 뒤 다시 시도해 주세요.',
+      );
+    }
   }
 
   /** 방문 검증(체크인)된 사람만 남길 수 있는 스팟 별점 */
   async rateCheckIn(courseId: string, userId: string, spotId: string, rating: number) {
-    const course = await this.loadCourse(courseId);
-    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
-    const spot = course.spots.find((item) => item.id === spotId || item.sourceSpotId === spotId);
+    const spots = await this.loadSpots(courseId);
+    const spot = spots.find((item) => item.id === spotId || item.sourceSpotId === spotId);
     if (!spot) throw new NotFoundException('별점을 남길 장소를 찾을 수 없습니다.');
 
-    const trace = await this.prisma.traceSession.findUnique({
-      where: { courseId_userId: { courseId, userId } },
-      include: { checkIns: true },
+    const checkIn = await this.prisma.checkIn.findFirst({
+      where: { spotId: spot.id, traceSession: { courseId, userId } },
+      select: { id: true },
     });
-    const checkIn = trace?.checkIns.find((item) => item.spotId === spot.id);
     if (!checkIn) {
       throw new BadRequestException('체크인한 장소에만 별점을 남길 수 있습니다.');
     }
 
     await this.prisma.checkIn.update({ where: { id: checkIn.id }, data: { rating } });
+    this.courseListCache.invalidate();
     return { spotId: spot.id, rating };
   }
 
   async completeTrace(courseId: string, userId: string) {
-    const trace = await this.refreshTrace(courseId, userId);
+    await this.assertCourse(courseId);
+    await this.getOrCreateTrace(courseId, userId);
+    const trace = await this.prisma.$transaction(async (tx) =>
+      this.recountTrace(tx, await this.lockTrace(tx, courseId, userId), courseId),
+    );
+    this.courseListCache.invalidate();
     if (trace.completionRate < 100) {
       throw new BadRequestException('아직 모든 장소를 체크인하지 않았습니다.');
     }
-    // 완주 시각은 100%가 된 순간 refreshTrace가 한 번만 기록한다.
+    // 완주 시각은 100%가 된 순간 한 번만 기록한다.
     return trace;
   }
 
@@ -344,36 +444,91 @@ export class CoursesService {
   async resetTrace(courseId: string, userId: string) {
     await this.assertCourse(courseId);
     await this.prisma.traceSession.deleteMany({ where: { courseId, userId } });
+    this.courseListCache.invalidate();
     return { visitedSpotIds: [], completionRate: 0, completedAt: null, isDemo: false };
   }
 
-  private async refreshTrace(courseId: string, userId: string) {
-    const course = await this.loadCourse(courseId);
-    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
-    const trace = await this.getOrCreateTrace(courseId, userId);
-    const checked = new Set(trace.checkIns.map((checkIn) => checkIn.spotId));
-    const completionRate =
-      course.spots.length > 0 ? Math.round((checked.size / course.spots.length) * 100) : 0;
-    const updated = await this.prisma.traceSession.update({
+  /** 잠금을 잡은 트랜잭션 안에서 완주율·완주 시각을 다시 계산한다. */
+  private async recountTrace(tx: Tx, trace: { id: string; completedAt: Date | null }, courseId: string) {
+    const [spotCount, checkInCount] = await Promise.all([
+      tx.courseSpot.count({ where: { courseId } }),
+      tx.checkIn.count({ where: { traceSessionId: trace.id } }),
+    ]);
+    const completionRate = this.completionRate(checkInCount, spotCount);
+    const updated = await tx.traceSession.update({
       where: { id: trace.id },
       data: { completionRate, completedAt: completionRate === 100 ? trace.completedAt ?? new Date() : null },
-      include: { checkIns: true },
+      include: { checkIns: { select: { spotId: true, isManual: true }, orderBy: { createdAt: 'asc' } } },
     });
     return this.toTraceDto(updated);
   }
 
+  private async lockTrace(tx: Tx, courseId: string, userId: string) {
+    const rows = await tx.$queryRaw<{ id: string; completedAt: Date | null }[]>`
+      SELECT id, "completedAt" FROM "TraceSession"
+      WHERE "courseId" = ${courseId} AND "userId" = ${userId}
+      FOR UPDATE`;
+    // 잠그기 직전에 같은 사용자가 기록을 초기화한 경우
+    if (rows.length === 0) throw new ConflictException('진행 기록이 방금 초기화되었습니다. 다시 시도해 주세요.');
+    return rows[0];
+  }
+
   private async getOrCreateTrace(courseId: string, userId: string) {
-    return this.prisma.traceSession.upsert({
+    const args = {
       where: { courseId_userId: { courseId, userId } },
       update: {},
       create: { courseId, userId },
-      include: { checkIns: true },
-    });
+      include: { checkIns: { select: { spotId: true, isManual: true }, orderBy: { createdAt: 'asc' as const } } },
+    };
+    try {
+      return await this.prisma.traceSession.upsert(args);
+    } catch (error) {
+      // 같은 사용자의 첫 요청 두 개가 동시에 들어와 한쪽이 먼저 만든 경우
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return this.prisma.traceSession.upsert(args);
+      }
+      throw error;
+    }
   }
 
   private async assertCourse(courseId: string) {
     const count = await this.prisma.course.count({ where: { id: courseId } });
     if (count === 0) throw new NotFoundException('코스를 찾을 수 없습니다.');
+  }
+
+  /** 체크인·별점처럼 장소만 필요한 경로는 다른 사용자의 리뷰·트레이스를 읽지 않는다. */
+  private async loadSpots(courseId: string) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: {
+        spots: {
+          orderBy: { order: 'asc' },
+          select: { id: true, sourceSpotId: true, lat: true, lng: true },
+        },
+      },
+    });
+    if (!course) throw new NotFoundException('코스를 찾을 수 없습니다.');
+    return course.spots;
+  }
+
+  /** 사용자별로 이 코스에서 GPS(체험 모드 제외)로 체크인한 장소 수 */
+  private async verifiedSpotCountByUser(courseId: string, userIds: string[]) {
+    if (userIds.length === 0) return new Map<string, number>();
+    const traces = await this.prisma.traceSession.findMany({
+      where: { courseId, userId: { in: userIds } },
+      select: { userId: true, _count: { select: { checkIns: { where: { isManual: false } } } } },
+    });
+    return new Map(traces.map((trace) => [trace.userId, trace._count.checkIns]));
+  }
+
+  private async listCourses(): Promise<CachedCourse[]> {
+    return this.courseListCache.getOrCompute(async () => {
+      const courses = await this.prisma.course.findMany({
+        include: this.courseInclude(),
+        orderBy: { createdAt: 'desc' },
+      });
+      return courses.map((course) => ({ creatorId: course.creatorId, dto: this.toCourseDto(course) }));
+    });
   }
 
   private loadCourse(id: string) {
@@ -383,34 +538,68 @@ export class CoursesService {
   private courseInclude() {
     return {
       spots: { orderBy: { order: 'asc' as const } },
-      reviews: true,
-      traces: { include: { checkIns: true } },
+      reviews: { select: { userId: true, rating: true } },
+      views: { select: { userId: true } },
+      traces: {
+        select: {
+          userId: true,
+          checkIns: { select: { spotId: true, isManual: true, rating: true, distanceMeters: true } },
+        },
+      },
     };
   }
 
-  private toCourseDto(course: NonNullable<CourseWithData>) {
-    const verifiedTraces = course.traces.filter((trace) =>
-      trace.checkIns.some((checkIn) => !checkIn.isManual),
-    );
-    const startedCount = verifiedTraces.length;
-    const completedCount = verifiedTraces.filter((trace) => {
+  private completionRate(visited: number, total: number) {
+    return total > 0 ? Math.round((visited / total) * 100) : 0;
+  }
+
+  /**
+   * 리뷰 가중치: GPS 체크인이 하나도 없으면(체험 모드만, 초기화 후 포함) 0,
+   * GPS 완주율 70% 이상이면 1, 그 밖에는 1/3. 코스 제작자의 셀프 리뷰는 0.
+   */
+  private reviewWeight(verifiedSpotCount: number, spotCount: number, isCreator: boolean) {
+    const completionRate = this.completionRate(verifiedSpotCount, spotCount);
+    if (isCreator || verifiedSpotCount === 0) return { completionRate, weight: 0 };
+    return {
+      completionRate,
+      weight: completionRate >= REVIEW_FULL_WEIGHT_COMPLETION ? 1 : REVIEW_PARTIAL_WEIGHT,
+    };
+  }
+
+  private toCourseDto(course: CourseWithData) {
+    // 제작자 본인의 수행 기록·리뷰는 공개 지표와 점수에 넣지 않는다 (걸어 볼 수는 있다).
+    const isCreator = (userId: string) => course.creatorId != null && userId === course.creatorId;
+    const publicTraces = course.traces.filter((trace) => !isCreator(trace.userId));
+    const publicReviews = course.reviews.filter((review) => !isCreator(review.userId));
+
+    const verifiedSpotCountByUser = new Map<string, number>();
+    for (const trace of publicTraces) {
       const verifiedSpotIds = new Set(
         trace.checkIns.filter((checkIn) => !checkIn.isManual).map((checkIn) => checkIn.spotId),
       );
-      return course.spots.length > 0 && verifiedSpotIds.size === course.spots.length;
-    }).length;
+      verifiedSpotCountByUser.set(trace.userId, verifiedSpotIds.size);
+    }
+    const startedCount = [...verifiedSpotCountByUser.values()].filter((count) => count > 0).length;
+    const completedCount = [...verifiedSpotCountByUser.values()].filter(
+      (count) => course.spots.length > 0 && count === course.spots.length,
+    ).length;
     const completionRate = startedCount > 0 ? Math.round((completedCount / startedCount) * 100) : 0;
-    const weightSum = course.reviews.reduce((sum, review) => sum + review.weight, 0);
+
+    const weightedReviews = publicReviews.map((review) => ({
+      rating: review.rating,
+      ...this.reviewWeight(verifiedSpotCountByUser.get(review.userId) ?? 0, course.spots.length, false),
+    }));
+    const weightSum = weightedReviews.reduce((sum, review) => sum + review.weight, 0);
     const averageRating =
       weightSum > 0
-        ? Math.round((course.reviews.reduce((sum, review) => sum + review.rating * review.weight, 0) / weightSum) * 10) / 10
+        ? Math.round((weightedReviews.reduce((sum, review) => sum + review.rating * review.weight, 0) / weightSum) * 10) / 10
         : 0;
     const performers = startedCount;
     // 스팟별 GPS 검증 체크인 수 (트레이스당 스팟 1회 유니크 → 체크인 수 = 검증한 사람 수)
     // + 검증된 방문자의 스팟 별점 집계 (체험 모드 isManual 별점은 집계 제외)
     const verifiedCheckInCountBySpot = new Map<string, number>();
     const ratingsBySpot = new Map<string, number[]>();
-    for (const trace of course.traces) {
+    for (const trace of publicTraces) {
       for (const checkIn of trace.checkIns) {
         if (!checkIn.isManual) {
           verifiedCheckInCountBySpot.set(
@@ -432,11 +621,11 @@ export class CoursesService {
       course.spots,
       verifiedCheckInCountBySpot,
     );
-    const verifiedReviewCount = course.reviews.filter(
-      (review) => review.completionRate >= REVIEW_FULL_WEIGHT_COMPLETION,
+    const verifiedReviewCount = weightedReviews.filter(
+      (review) => review.weight > 0 && review.completionRate >= REVIEW_FULL_WEIGHT_COMPLETION,
     ).length;
-    const countedReviewCount = course.reviews.filter((review) => review.weight > 0).length;
-    const verifiedCheckIns = course.traces.flatMap((trace) => trace.checkIns).filter(
+    const countedReviewCount = weightedReviews.filter((review) => review.weight > 0).length;
+    const verifiedCheckIns = publicTraces.flatMap((trace) => trace.checkIns).filter(
       (checkIn) => !checkIn.isManual,
     );
     const trustedCheckInCount = verifiedCheckIns.filter(
@@ -463,6 +652,10 @@ export class CoursesService {
       completionRate,
       averageRating,
       performers,
+      /** 상세를 본 고유 사용자 수 (제작자 제외) — 점수·수행자 수가 같을 때 정렬 기준 */
+      viewerCount: course.views.filter((view) => !isCreator(view.userId)).length,
+      /** 앱 isVerifiedCourse와 같은 기준: 수행자 5명 이상 + 평점 있음 */
+      isVerified: performers >= MIN_VERIFIED_PERFORMERS && averageRating > 0,
       tripickScore,
       trustMetrics: {
         startedCount,
@@ -564,10 +757,5 @@ export class CoursesService {
       Math.sin(dLat / 2) ** 2 +
       Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
     return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-
-  private speedKmh(lat1: number, lng1: number, lat2: number, lng2: number, from: Date, to: Date) {
-    const hours = Math.max((to.getTime() - from.getTime()) / 3600000, 1 / 3600);
-    return (this.distanceMeters(lat1, lng1, lat2, lng2) / 1000) / hours;
   }
 }
