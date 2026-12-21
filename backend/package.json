@@ -12,8 +12,7 @@
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.js",
     "deploy:start": "prisma db push && node prisma/seed.js && node dist/main",
-    "lint": "eslint \"{src,test}/**/*.ts\"",
-    "test": "jest"
+    "test": "npm run build && node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "@nestjs/axios": "^4.0.1",

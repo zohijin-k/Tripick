@@ -1,11 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CheckInDto, CreateCourseDto, CreateReviewDto } from './dto/course.dto';
+import { CheckInDto, CreateCourseDto, CreateReviewDto, SpotDto } from './dto/course.dto';
 
 type CourseWithData = Awaited<ReturnType<CoursesService['loadCourse']>>;
 
 const REVIEW_FULL_WEIGHT_COMPLETION = 70;
 const MAX_HUMAN_SPEED_KMH = 144;
+const CHECK_IN_RADIUS_M = 50;
 const HANOK_CENTER = { lat: 35.8146, lng: 127.1523 };
 const HANOK_CORE_RADIUS_M = 600;
 // 숨은 전주 보너스 = 분산 보너스(한옥 코어 외 코스) + 발굴 보너스(검증된 숨은 스팟)
@@ -69,64 +70,100 @@ export class CoursesService {
 
   async create(userId: string, dto: CreateCourseDto) {
     const existing = dto.id
-      ? await this.prisma.course.findUnique({ where: { id: dto.id } })
+      ? await this.prisma.course.findUnique({ where: { id: dto.id }, include: { spots: true } })
       : null;
-    if (existing?.creatorId && existing.creatorId !== userId) {
-      throw new BadRequestException('다른 사용자의 코스 ID입니다.');
+    // 시드 코스는 creatorId가 null이라 누구의 코스도 아니다 → 수정 불가
+    if (existing && existing.creatorId !== userId) {
+      throw new ForbiddenException('내가 만든 코스만 수정할 수 있습니다.');
     }
 
-    const course = await this.prisma.course.upsert({
-      where: { id: dto.id ?? '__new_course__' },
-      update: {
-        title: dto.title,
-        area: dto.area,
-        theme: dto.theme,
-        distance: dto.distance,
-        transport: dto.transport,
-        recommendationReasons: dto.recommendationReasons ?? [],
-        spots: {
-          deleteMany: {},
-          create: dto.spots.map((spot, index) => ({
-            sourceSpotId: spot.id,
-            name: spot.name,
-            category: spot.category,
-            lat: spot.lat,
-            lng: spot.lng,
-            address: spot.address,
-            imageUrl: spot.imageUrl,
-            contentId: spot.contentId,
-            isHidden: spot.isHidden ?? false,
-            order: index,
-          })),
+    const courseData = {
+      title: dto.title,
+      area: dto.area,
+      theme: dto.theme,
+      distance: dto.distance,
+      transport: dto.transport,
+      recommendationReasons: dto.recommendationReasons ?? [],
+    };
+
+    if (!existing) {
+      const created = await this.prisma.course.create({
+        data: {
+          ...(dto.id ? { id: dto.id } : {}),
+          ...courseData,
+          creatorId: userId,
+          spots: { create: dto.spots.map((spot, order) => this.toSpotData(spot, order)) },
         },
-      },
-      create: {
-        ...(dto.id ? { id: dto.id } : {}),
-        title: dto.title,
-        area: dto.area,
-        theme: dto.theme,
-        distance: dto.distance,
-        transport: dto.transport,
-        recommendationReasons: dto.recommendationReasons ?? [],
-        creatorId: userId,
-        spots: {
-          create: dto.spots.map((spot, index) => ({
-            sourceSpotId: spot.id,
-            name: spot.name,
-            category: spot.category,
-            lat: spot.lat,
-            lng: spot.lng,
-            address: spot.address,
-            imageUrl: spot.imageUrl,
-            contentId: spot.contentId,
-            isHidden: spot.isHidden ?? false,
-            order: index,
-          })),
-        },
-      },
-      include: this.courseInclude(),
+        include: this.courseInclude(),
+      });
+      return this.toCourseDto(created);
+    }
+
+    // 스팟을 지우고 다시 만들면 다른 사용자의 체크인까지 연쇄 삭제된다.
+    // 같은 장소는 그 자리에서 고치고, 빠진 장소만 삭제한다.
+    const remaining = [...existing.spots];
+    const planned = dto.spots.map((spot, order) => {
+      const index = remaining.findIndex((item) => this.isSamePlace(item, spot));
+      const kept = index >= 0 ? remaining.splice(index, 1)[0] : null;
+      const data = this.toSpotData(spot, order);
+      // 앱이 서버 스팟 ID로 다시 보내도 처음 저장한 원본 ID를 유지한다.
+      return { id: kept?.id, data: kept ? { ...data, sourceSpotId: kept.sourceSpotId } : data };
     });
-    return this.toCourseDto(course);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.courseSpot.deleteMany({ where: { id: { in: remaining.map((spot) => spot.id) } } });
+      for (const { id, data } of planned) {
+        if (id) await tx.courseSpot.update({ where: { id }, data });
+        else await tx.courseSpot.create({ data: { ...data, courseId: existing.id } });
+      }
+      // 장소 수가 바뀌면 저장된 완주율도 남은 체크인에 맞춘다.
+      const traces = await tx.traceSession.findMany({
+        where: { courseId: existing.id },
+        include: { _count: { select: { checkIns: true } } },
+      });
+      const traceIdsByCount = new Map<number, string[]>();
+      for (const { id, _count } of traces) {
+        traceIdsByCount.set(_count.checkIns, [...(traceIdsByCount.get(_count.checkIns) ?? []), id]);
+      }
+      for (const [count, ids] of traceIdsByCount) {
+        const completionRate = Math.round((count / planned.length) * 100);
+        await tx.traceSession.updateMany({
+          where: { id: { in: ids } },
+          data: { completionRate, ...(completionRate === 100 ? {} : { completedAt: null }) },
+        });
+      }
+      return tx.course.update({
+        where: { id: existing.id },
+        data: courseData,
+        include: this.courseInclude(),
+      });
+    });
+    return this.toCourseDto(updated);
+  }
+
+  private toSpotData(spot: SpotDto, order: number) {
+    return {
+      sourceSpotId: spot.id,
+      name: spot.name,
+      category: spot.category,
+      lat: spot.lat,
+      lng: spot.lng,
+      address: spot.address,
+      imageUrl: spot.imageUrl,
+      contentId: spot.contentId,
+      isHidden: spot.isHidden ?? false,
+      order,
+    };
+  }
+
+  /** ID가 같아도 체크인 반경보다 멀리 옮겼으면 다른 장소로 보고 이전 체크인을 잇지 않는다. */
+  private isSamePlace(
+    saved: { id: string; sourceSpotId: string | null; lat: number | null; lng: number | null },
+    spot: SpotDto,
+  ) {
+    if (!spot.id || (saved.id !== spot.id && saved.sourceSpotId !== spot.id)) return false;
+    if (saved.lat == null || saved.lng == null) return true;
+    return this.distanceMeters(saved.lat, saved.lng, spot.lat, spot.lng) <= CHECK_IN_RADIUS_M;
   }
 
   /** 내가 만든 코스만 삭제 가능 (시드 코스는 creatorId가 없어 삭제 불가) */
@@ -225,8 +262,8 @@ export class CoursesService {
       if (distanceMeters == null) {
         throw new BadRequestException('체크인 거리 정보가 없어 GPS 체크인을 검증할 수 없습니다.');
       }
-      if (distanceMeters > 50) {
-        throw new BadRequestException(`체크인 가능 거리(50m)를 벗어났습니다. 현재 거리: ${Math.round(distanceMeters)}m`);
+      if (distanceMeters > CHECK_IN_RADIUS_M) {
+        throw new BadRequestException(`체크인 가능 거리(${CHECK_IN_RADIUS_M}m)를 벗어났습니다. 현재 거리: ${Math.round(distanceMeters)}m`);
       }
     }
 
@@ -299,12 +336,15 @@ export class CoursesService {
     if (trace.completionRate < 100) {
       throw new BadRequestException('아직 모든 장소를 체크인하지 않았습니다.');
     }
-    const updated = await this.prisma.traceSession.update({
-      where: { courseId_userId: { courseId, userId } },
-      data: { completedAt: new Date() },
-      include: { checkIns: true },
-    });
-    return this.toTraceDto(updated);
+    // 완주 시각은 100%가 된 순간 refreshTrace가 한 번만 기록한다.
+    return trace;
+  }
+
+  /** 내 체크인만 지우고 처음부터 다시 시작한다. 작성한 리뷰는 남긴다. */
+  async resetTrace(courseId: string, userId: string) {
+    await this.assertCourse(courseId);
+    await this.prisma.traceSession.deleteMany({ where: { courseId, userId } });
+    return { visitedSpotIds: [], completionRate: 0, completedAt: null, isDemo: false };
   }
 
   private async refreshTrace(courseId: string, userId: string) {
@@ -316,7 +356,7 @@ export class CoursesService {
       course.spots.length > 0 ? Math.round((checked.size / course.spots.length) * 100) : 0;
     const updated = await this.prisma.traceSession.update({
       where: { id: trace.id },
-      data: { completionRate, completedAt: completionRate === 100 ? new Date() : trace.completedAt },
+      data: { completionRate, completedAt: completionRate === 100 ? trace.completedAt ?? new Date() : null },
       include: { checkIns: true },
     });
     return this.toTraceDto(updated);
@@ -400,7 +440,7 @@ export class CoursesService {
       (checkIn) => !checkIn.isManual,
     );
     const trustedCheckInCount = verifiedCheckIns.filter(
-      (checkIn) => checkIn.distanceMeters != null && checkIn.distanceMeters <= 50,
+      (checkIn) => checkIn.distanceMeters != null && checkIn.distanceMeters <= CHECK_IN_RADIUS_M,
     ).length;
     const qualityFields = course.spots.flatMap((spot) => [
       spot.lat != null && spot.lng != null,

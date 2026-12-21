@@ -37,18 +37,24 @@ async function withLocalImages(courses: Course[]): Promise<Course[]> {
 
 // ─── 유저 코스 CRUD ───────────────────────────────────────────────────────────
 
-/** Load all user-created courses. Returns [] on error. */
-export async function getUserCourses(): Promise<Course[]> {
-  const serverCourses = await fetchMyCourses();
-  if (serverCourses) return withLocalImages(serverCourses);
-
+async function getLocalCourses(): Promise<Course[]> {
   try {
     const raw = await AsyncStorage.getItem(USER_COURSES_KEY);
-    if (!raw) return [];
-    return withLocalImages(JSON.parse(raw) as Course[]);
+    return raw ? (JSON.parse(raw) as Course[]) : [];
   } catch {
     return [];
   }
+}
+
+/**
+ * Load all user-created courses. Returns [] on error.
+ * 서버 저장에 실패해 기기에만 남은 코스도 함께 보여 준다.
+ */
+export async function getUserCourses(): Promise<Course[]> {
+  const [serverCourses, localCourses] = await Promise.all([fetchMyCourses(), getLocalCourses()]);
+  const server = serverCourses ?? [];
+  const serverIds = new Set(server.map((course) => course.id));
+  return withLocalImages([...localCourses.filter((course) => !serverIds.has(course.id)), ...server]);
 }
 
 /**
@@ -65,7 +71,7 @@ export async function saveUserCourse(course: Course): Promise<void> {
   const serverCourse = await createCourse(serverPayload as Course);
   if (serverCourse) return;
 
-  const existing = await getUserCourses();
+  const existing = await getLocalCourses();
   const updated = [course, ...existing.filter((c) => c.id !== course.id)];
   try {
     await AsyncStorage.setItem(USER_COURSES_KEY, JSON.stringify(updated));

@@ -3,6 +3,7 @@ import type { Review } from '../types/course';
 import { createReview, fetchReviews } from '../api/backendApi';
 
 const key = (courseId: string) => `reviews_${courseId}`;
+const reviewedKey = (courseId: string) => `reviewed_${courseId}`;
 
 // 제안서 기준: 완주율 70% 이상 리뷰는 가중치 1, 미만은 1/3로 반영
 export const REVIEW_FULL_WEIGHT_COMPLETION = 70;
@@ -41,10 +42,14 @@ export async function saveReview({
   completionRate?: number;
 }): Promise<void> {
   const serverReview = await createReview({ courseId, rating, comment });
-  if (serverReview) return;
+  if (serverReview) {
+    await AsyncStorage.setItem(reviewedKey(courseId), 'true').catch(() => {});
+    return;
+  }
 
   try {
-    const existing = await getReviewsForCourse(courseId);
+    const raw = await AsyncStorage.getItem(key(courseId));
+    const existing = raw ? (JSON.parse(raw) as Review[]) : [];
     const newReview: Review = {
       id: Date.now().toString(),
       courseId,
@@ -60,10 +65,18 @@ export async function saveReview({
   }
 }
 
-/** True if at least one review exists for this course. */
+/**
+ * 이 기기에서 내가 리뷰를 남겼는지.
+ * 서버 목록에는 다른 사용자의 리뷰도 있어, 목록 유무로 판단하면 두 번째 완주자부터 리뷰를 쓸 수 없다.
+ */
 export async function hasReviewedCourse(courseId: string): Promise<boolean> {
-  const reviews = await getReviewsForCourse(courseId);
-  return reviews.length > 0;
+  try {
+    if ((await AsyncStorage.getItem(reviewedKey(courseId))) === 'true') return true;
+    const raw = await AsyncStorage.getItem(key(courseId));
+    return raw !== null && (JSON.parse(raw) as Review[]).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

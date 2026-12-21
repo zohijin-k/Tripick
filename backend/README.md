@@ -147,3 +147,15 @@ TourAPI 키 미설정 또는 외부 API 호출 실패 시 (서버는 종료되�
 | GET | `/api/courses/:id/reviews` | 리뷰 목록 |
 | POST | `/api/courses/:id/reviews` | 리뷰 작성 |
 | POST | `/api/courses/:id/trace` | Trace 수행 기록 |
+
+## 테스트
+
+빌드한 서버를 실제 PostgreSQL에 연결해 HTTP로 검사합니다. 스키마를 맞추고 데이터를 쓰므로 비어 있는 전용 DB를 사용하세요. 실수로 운영 DB에 연결하지 않도록 `DATABASE_URL`은 읽지 않고 `TEST_DATABASE_URL`만 사용합니다.
+
+```bash
+docker run -d --rm --name tripick-test-db -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_USER=tripick -e POSTGRES_PASSWORD=tripick -e POSTGRES_DB=tripick_test postgres:16-alpine
+TEST_DATABASE_URL="postgresql://tripick:tripick@127.0.0.1:55432/tripick_test?schema=public" npm test
+```
+
+코스 수정 권한, 다른 사용자의 체크인 보존, 50m·144km/h 체크인 제한, TRIPICK Score 산정식, 중복 가입과 탈퇴 계정 처리를 확인합니다.
