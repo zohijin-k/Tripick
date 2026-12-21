@@ -27,9 +27,9 @@
 
 **웹**
 
-| 둘러보기 (서버 코스) | 미식 시드 코스 상세 | 자동 코스 생성 (TourAPI 관광지) |
-|---|---|---|
-| ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
+| 검증 랭킹 TOP 5 (예시 데이터) | 미식 시드 코스 상세 | 코스 수행 (GPS 체크인) | 자동 코스 생성 (TourAPI 관광지) |
+|---|---|---|---|
+| ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 코스 수행](docs/screenshots/web-trace.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
 
 ## 핵심 기능
 
