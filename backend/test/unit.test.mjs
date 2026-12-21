@@ -125,6 +125,29 @@ test('축제는 끝나지 않은 전주 행사만, 진행 중 우선·시작일 
   assert.equal(toJeonjuFestivals(many, today).length, 10);
 });
 
+test('진행·예정 전주 행사가 없으면 최근 지난 행사를 표시와 함께 보여준다', () => {
+  const item = (id, start, end, extra = {}) => ({
+    contentid: id, title: `축제 ${id}`, eventstartdate: start, eventenddate: end, addr1: '전북 전주시', ...extra,
+  });
+  const today = '20270110';
+  const result = toJeonjuFestivals(
+    [
+      item('may', '20260501', '20260510'),
+      item('oct', '20261001', '20261012'),
+      item('gunsan', '20261201', '20270131', { title: '군산 축제', addr1: '전북 군산시' }),
+    ],
+    today,
+  );
+  // 다른 도시의 진행 중 행사는 섞지 않고, 전주의 지난 행사를 종료일 최신순으로
+  assert.deepEqual(result.map((f) => f.id), ['oct', 'may']);
+  assert.equal(result[0].title, '지난 행사 · 축제 oct');
+  assert.deepEqual([result[0].isEnded, result[0].isOngoing], [true, false]);
+
+  // 진행 중인 행사가 하나라도 있으면 지난 행사는 내려가지 않는다
+  const mixed = toJeonjuFestivals([item('oct', '20261001', '20261012'), item('now', '20270101', '20270120')], today);
+  assert.deepEqual(mixed.map((f) => [f.id, f.title, f.isEnded]), [['now', '축제 now', false]]);
+});
+
 test('contentTypes 쿼리는 콤마·반복 파라미터를 합치고 공백·중복을 정리한다', () => {
   assert.deepEqual(parseContentTypes('12, 14,12'), ['12', '14']);
   assert.deepEqual(parseContentTypes(['12', '14,39']), ['12', '14', '39']);

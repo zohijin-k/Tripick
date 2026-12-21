@@ -1,0 +1,29 @@
+name: keepalive
+
+# Render 무료 인스턴스는 15분간 요청이 없으면 잠들고, 깨어나는 데 1분가량 걸린다.
+# 심사 기간(2027-01-04 ~ 2027-02-26) 동안 첫 접속이 실패하지 않도록 10분마다 깨운다.
+# DB를 조회하지 않는 /api-docs 를 호출해 Neon DB는 평소처럼 쉬게 둔다(무료 사용량 보호).
+# 주의: GitHub는 저장소에 60일간 활동이 없으면 예약 실행을 멈춘다. 2월 중순 전에 커밋이 한 번 필요하다.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake API
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 https://tripick-api.onrender.com/api-docs || true)
+            echo "attempt $i: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "API did not respond with 200"
+          exit 1
