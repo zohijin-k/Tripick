@@ -28,6 +28,8 @@ export interface Course {
   completionRate: number;
   averageRating: number;
   performers: number;
+  /** 상세를 본 고유 사용자 수 (서버 집계) — 동점 정렬 기준 */
+  viewerCount?: number;
   spots: Spot[];
   transport?: string;
   recommendationReasons?: string[];

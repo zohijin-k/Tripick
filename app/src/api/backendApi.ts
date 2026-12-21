@@ -80,12 +80,31 @@ async function ensureToken(): Promise<string | null> {
   }
 }
 
+/**
+ * 요청 결과를 세 갈래로 구분한다.
+ * - ok: 서버가 처리함
+ * - rejected: 서버가 요청을 거부함 (400·403·409·429 등 4xx, 404 제외) — 재시도해도 같은 결과
+ * - unavailable: 서버 미설정·네트워크 오류·타임아웃·5xx·404 — 기기 저장으로 대체 가능
+ */
+export type ApiResult<T> =
+  | { kind: 'ok'; body: T }
+  | { kind: 'rejected'; status: number }
+  | { kind: 'unavailable' };
+
 async function requestJson<T>(
   path: string,
   options: RequestInit & { auth?: boolean } = {},
 ): Promise<T | null> {
+  const result = await request<T>(path, options);
+  return result.kind === 'ok' ? result.body : null;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit & { auth?: boolean } = {},
+): Promise<ApiResult<T>> {
   const baseUrl = getBaseUrl();
-  if (!baseUrl) return null;
+  if (!baseUrl) return { kind: 'unavailable' };
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -95,7 +114,7 @@ async function requestJson<T>(
   let token: string | null = null;
   if (options.auth) {
     token = await ensureToken();
-    if (!token) return null;
+    if (!token) return { kind: 'unavailable' };
     headers.Authorization = `Bearer ${token}`;
   }
 
@@ -120,13 +139,17 @@ async function requestJson<T>(
     if (result.status === 401 && token) {
       if ((await AsyncStorage.getItem(TOKEN_KEY)) === token) await AsyncStorage.removeItem(TOKEN_KEY);
       const renewed = await ensureToken();
-      if (!renewed) return null;
+      if (!renewed) return { kind: 'unavailable' };
       headers.Authorization = `Bearer ${renewed}`;
       result = await send();
     }
-    return result.body;
+    if (result.body !== null) return { kind: 'ok', body: result.body };
+    if (result.status >= 400 && result.status < 500 && result.status !== 404) {
+      return { kind: 'rejected', status: result.status };
+    }
+    return { kind: 'unavailable' };
   } catch {
-    return null;
+    return { kind: 'unavailable' };
   }
 }
 
@@ -286,6 +309,11 @@ export async function deleteCourse(courseId: string): Promise<boolean> {
   return result?.deleted === true;
 }
 
+/** 코스 상세를 봤다고 기록 (동점 정렬용) — 실패해도 화면에는 영향 없음 */
+export async function recordCourseView(courseId: string): Promise<void> {
+  await request(`/courses/${encodeURIComponent(courseId)}/views`, { method: 'POST', auth: true });
+}
+
 export async function fetchReviews(courseId: string): Promise<Review[] | null> {
   return requestJson<Review[]>(`/courses/${encodeURIComponent(courseId)}/reviews`);
 }
@@ -317,8 +345,8 @@ export async function checkInSpot(input: {
   distanceMeters?: number;
   speedKmh?: number;
   isManual?: boolean;
-}): Promise<TraceResponse | null> {
-  return requestJson<TraceResponse>(`/courses/${encodeURIComponent(input.courseId)}/checkins`, {
+}): Promise<ApiResult<TraceResponse>> {
+  return request<TraceResponse>(`/courses/${encodeURIComponent(input.courseId)}/checkins`, {
     method: 'POST',
     auth: true,
     body: JSON.stringify({

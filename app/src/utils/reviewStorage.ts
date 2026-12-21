@@ -80,14 +80,16 @@ export async function hasReviewedCourse(courseId: string): Promise<boolean> {
 }
 
 /**
- * Weighted mean rating across all reviews, or null when there are none.
- * 완주 리뷰(가중치 1)가 미완주 리뷰(1/3)보다 3배 크게 반영된다.
+ * 가중 평균 별점 — 완주 리뷰(가중치 1)가 미완주 리뷰(1/3)보다 3배 크게 반영된다.
+ * 리뷰가 없으면 null.
  */
-export async function getAverageRating(courseId: string): Promise<number | null> {
-  const reviews = await getReviewsForCourse(courseId);
-  if (reviews.length === 0) return null;
+export function averageFromReviews(reviews: Review[]): number | null {
   const totalWeight = reviews.reduce((acc, r) => acc + (r.weight ?? 1), 0);
   if (totalWeight === 0) return null;
   const weightedSum = reviews.reduce((acc, r) => acc + r.rating * (r.weight ?? 1), 0);
   return Math.round((weightedSum / totalWeight) * 10) / 10;
+}
+
+export async function getAverageRating(courseId: string): Promise<number | null> {
+  return averageFromReviews(await getReviewsForCourse(courseId));
 }

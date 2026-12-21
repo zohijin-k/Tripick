@@ -1,10 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import type { Spot } from '../../types/course';
-import {
-  normalizeCoordinates,
-  hasValidCoordinates,
-} from '../../utils/mapProjection';
+import { projectToFrame, segmentStyle } from '../../utils/mapProjection';
+import { colors, radius, shadows, space, type } from '../../theme';
 
 interface Props {
   spots: Spot[];
@@ -12,388 +10,198 @@ interface Props {
   activeSpotId?: string | null;
   userLocation?: { lat: number; lng: number } | null;
   height?: number;
+  /** 카드 안에 들어갈 때: 바깥 카드·제목 없이 지도만 */
+  embedded?: boolean;
 }
 
-type PercentValue = `${number}%`;
+const MARKER = 28;
 
-function Marker({
-  label,
-  state,
-  left,
-  top,
-}: {
-  label: string;
-  state: 'visited' | 'active' | 'upcoming';
-  left: PercentValue;
-  top: PercentValue;
-}) {
-  const markerStyles = [
-    styles.marker,
-    state === 'visited' && styles.markerVisited,
-    state === 'active' && styles.markerActive,
-  ];
-
-  return (
-    <View style={[styles.markerWrap, { left, top }]}>
-      <View style={markerStyles}>
-        <Text style={styles.markerText}>{state === 'visited' ? '✓' : label}</Text>
-      </View>
-    </View>
-  );
-}
-
+/**
+ * 코스 경로 미리보기 (타일 지도 없이 좌표만으로 그리는 도식).
+ * 축척을 유지해 실제 동선 모양을 보여 주고, 방문한 구간은 초록으로 칠한다.
+ */
 export function CourseMapPreview({
   spots,
   visitedSpotIds = [],
   activeSpotId = null,
   userLocation = null,
   height = 220,
+  embedded = false,
 }: Props) {
-  const [layoutSize, setLayoutSize] = useState({ width: 0, height: 0 });
-  const { spotPoints, userPoint } = useMemo(
-    () => normalizeCoordinates(spots, userLocation),
-    [spots, userLocation],
+  const [width, setWidth] = useState(0);
+  const visited = useMemo(() => new Set(visitedSpotIds), [visitedSpotIds]);
+  const projection = useMemo(
+    () => projectToFrame(spots, width, height, MARKER, userLocation),
+    [spots, width, height, userLocation],
   );
+  const geoCount = spots.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)).length;
 
-  const validSpots = useMemo(
-    () => spots.filter((spot): spot is Spot & { lat: number; lng: number } => hasValidCoordinates(spot)),
-    [spots],
-  );
-
-  const hasRenderableSpots = spotPoints.length > 0;
-
-  if (!hasRenderableSpots) {
-    return (
-      <View style={styles.card}>
-        <View style={[styles.mapFrame, styles.emptyFrame, { height }]}>
-          <Text style={styles.emptyTitle}>표시할 위치 정보가 없습니다</Text>
-          <Text style={styles.emptyBody}>좌표가 있는 장소가 추가되면 코스 경로를 미리 볼 수 있어요.</Text>
-        </View>
-      </View>
-    );
-  }
-
-  const handleLayout = (event: LayoutChangeEvent) => {
-    const { width, height: nextHeight } = event.nativeEvent.layout;
-    setLayoutSize((prev) => (
-      prev.width === width && prev.height === nextHeight
-        ? prev
-        : { width, height: nextHeight }
-    ));
+  const onLayout = (e: LayoutChangeEvent) => {
+    const w = Math.round(e.nativeEvent.layout.width);
+    if (w !== width) setWidth(w);
   };
 
-  return (
-    <View style={styles.card}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Map Preview</Text>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{spotPoints.length}개 지점</Text>
-        </View>
+  const frame =
+    geoCount === 0 ? (
+      <View style={[styles.frame, styles.empty, { height }]}>
+        <Text style={styles.emptyTitle}>표시할 위치 정보가 없어요</Text>
+        <Text style={styles.emptyText}>좌표가 있는 장소만 경로에 표시됩니다.</Text>
       </View>
-
-      <View style={[styles.mapFrame, { height }]} onLayout={handleLayout}>
-        <View style={styles.gridOverlay}>
-          {[20, 40, 60, 80].map((value) => (
-            <React.Fragment key={value}>
-              <View style={[styles.gridLineHorizontal, { top: `${value}%` }]} />
-              <View style={[styles.gridLineVertical, { left: `${value}%` }]} />
-            </React.Fragment>
-          ))}
-        </View>
-
-        {layoutSize.width > 0 && layoutSize.height > 0 && spotPoints.slice(1).map((point, index) => {
-          const prevPoint = spotPoints[index];
-          const startX = (prevPoint.x / 100) * layoutSize.width;
-          const startY = (prevPoint.y / 100) * layoutSize.height;
-          const endX = (point.x / 100) * layoutSize.width;
-          const endY = (point.y / 100) * layoutSize.height;
-          const dx = endX - startX;
-          const dy = endY - startY;
-          const length = Math.sqrt(dx * dx + dy * dy);
-          const angle = Math.atan2(dy, dx);
-          const segmentVisited =
-            visitedSpotIds.includes(validSpots[index].id) &&
-            visitedSpotIds.includes(validSpots[index + 1].id);
-
+    ) : (
+      <View
+        style={[styles.frame, { height }]}
+        onLayout={onLayout}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`코스 경로 도식, ${geoCount}개 지점${visited.size > 0 ? `, ${visited.size}곳 방문 완료` : ''}`}
+      >
+        {/* 경로선 */}
+        {projection.points.slice(1).map((b, i) => {
+          const a = projection.points[i];
+          const seg = segmentStyle(a, b, 3);
+          const done = visited.has(a.id) && visited.has(b.id);
           return (
             <View
-              key={`${prevPoint.id}-${point.id}`}
+              key={`${a.id}-${b.id}`}
               style={[
-                styles.pathSegment,
-                segmentVisited && styles.pathSegmentVisited,
+                styles.segment,
+                done ? styles.segmentDone : null,
                 {
-                  width: length,
-                  left: startX,
-                  top: startY,
-                  transform: [{ rotateZ: `${angle}rad` }],
+                  width: seg.width,
+                  height: seg.height,
+                  left: seg.left,
+                  top: seg.top,
+                  transform: [{ rotate: `${seg.angleRad}rad` }],
                 },
               ]}
             />
           );
         })}
 
-        {spotPoints.map((point, index) => {
-          const spotId = validSpots[index].id;
-          const isVisited = visitedSpotIds.includes(spotId);
-          const isActive = spotId === activeSpotId && !isVisited;
-          const state = isVisited ? 'visited' : isActive ? 'active' : 'upcoming';
-
+        {/* 지점 마커 */}
+        {projection.points.map((p) => {
+          const isVisited = visited.has(p.id);
+          const isActive = !isVisited && p.id === activeSpotId;
           return (
-            <Marker
-              key={spotId}
-              label={String(index + 1)}
-              state={state}
-              left={`${point.x}%` as PercentValue}
-              top={`${point.y}%` as PercentValue}
-            />
+            <View
+              key={p.id}
+              style={[
+                styles.marker,
+                { left: p.x - MARKER / 2, top: p.y - MARKER / 2 },
+                isVisited && styles.markerVisited,
+                isActive && styles.markerActive,
+              ]}
+            >
+              <Text style={styles.markerText}>{isVisited ? '✓' : p.index + 1}</Text>
+            </View>
           );
         })}
 
-        {userPoint && (
-          <View
-            style={[
-              styles.userWrap,
-              {
-                left: `${userPoint.x}%` as PercentValue,
-                top: `${userPoint.y}%` as PercentValue,
-              },
-            ]}
-          >
-            <View style={styles.userPulse} />
-            <View style={styles.userMarker}>
-              <Text style={styles.userMarkerText}>내</Text>
-            </View>
+        {projection.user && (
+          <View style={[styles.userWrap, { left: projection.user.x - 9, top: projection.user.y - 9 }]}>
+            <View style={styles.userHalo} />
+            <View style={styles.userDot} />
           </View>
         )}
 
-        <View style={styles.watermark}>
-          <Text style={styles.watermarkText}>TRIPICK Route</Text>
-        </View>
+        {projection.metersPerPx > 0 && <ScaleBar metersPerPx={projection.metersPerPx} />}
       </View>
+    );
 
-      <View style={styles.legend}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendUpcoming]} />
-          <Text style={styles.legendText}>예정</Text>
+  if (embedded) return <View style={styles.embedded}>{frame}</View>;
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <Text style={styles.title} accessibilityRole="header">코스 경로</Text>
+        <View style={styles.legend}>
+          {visited.size > 0 && <LegendDot color={colors.brandBright} label="방문" />}
+          {activeSpotId && <LegendDot color={colors.star} label="다음" />}
+          {userLocation && <LegendDot color="#2563eb" label="내 위치" />}
+          {!activeSpotId && visited.size === 0 && !userLocation && (
+            <Text style={styles.count}>{geoCount}개 지점</Text>
+          )}
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendActive]} />
-          <Text style={styles.legendText}>현재 목적지</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendVisited]} />
-          <Text style={styles.legendText}>방문 완료</Text>
-        </View>
-        {userPoint && (
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, styles.legendUser]} />
-            <Text style={styles.legendText}>내 위치</Text>
-          </View>
-        )}
       </View>
+      {frame}
+    </View>
+  );
+}
+
+function LegendDot({ color, label }: { color: string; label: string }) {
+  return (
+    <View style={styles.legendItem}>
+      <View style={[styles.legendDot, { backgroundColor: color }]} />
+      <Text style={styles.legendText}>{label}</Text>
+    </View>
+  );
+}
+
+/** 50m·100m·200m… 중 프레임에 어울리는 길이를 골라 보여 준다 */
+function ScaleBar({ metersPerPx }: { metersPerPx: number }) {
+  const steps = [50, 100, 200, 300, 500, 1000, 2000, 5000];
+  const meters = steps.find((m) => m / metersPerPx >= 44) ?? steps[steps.length - 1];
+  const px = meters / metersPerPx;
+  return (
+    <View style={styles.scale} importantForAccessibility="no-hide-descendants">
+      <View style={[styles.scaleBar, { width: px }]} />
+      <Text style={styles.scaleText}>{meters >= 1000 ? `${meters / 1000}km` : `${meters}m`}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 12,
-    shadowColor: '#13315c',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
-    elevation: 3,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: space.md + 2,
+    marginBottom: space.md,
+    ...shadows.card,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#13315c',
-  },
-  badge: {
-    backgroundColor: '#e6f4f1',
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#0f8b6d',
-  },
-  mapFrame: {
-    position: 'relative',
+  embedded: { paddingHorizontal: space.lg },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: space.sm + 2, paddingHorizontal: 2 },
+  title: { ...type.headline, fontSize: 15 },
+  count: { ...type.micro },
+  legend: { flexDirection: 'row', gap: space.md },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendText: { ...type.micro, fontWeight: '600' },
+
+  frame: {
     overflow: 'hidden',
-    borderRadius: 14,
-    backgroundColor: '#eef6fb',
-    borderWidth: 1,
-    borderColor: '#d7e6f1',
+    borderRadius: radius.md,
+    backgroundColor: '#eef4f1',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
-  emptyFrame: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    backgroundColor: '#f4f8fb',
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#5c6b7a',
-    marginBottom: 6,
-  },
-  emptyBody: {
-    fontSize: 12,
-    color: '#8a9db0',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  gridOverlay: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  gridLineHorizontal: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: '#d5e4ee',
-  },
-  gridLineVertical: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1,
-    backgroundColor: '#d5e4ee',
-  },
-  pathSegment: {
-    position: 'absolute',
-    height: 3,
-    marginTop: -1.5,
-    borderRadius: 999,
-    backgroundColor: '#90a4b8',
-    borderStyle: 'dashed',
-    borderWidth: 1,
-    borderColor: '#90a4b8',
-    opacity: 0.75,
-  },
-  pathSegmentVisited: {
-    backgroundColor: '#0f8b6d',
-    borderColor: '#0f8b6d',
-  },
-  markerWrap: {
-    position: 'absolute',
-    marginLeft: -16,
-    marginTop: -16,
-  },
+  empty: { alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  emptyTitle: { ...type.bodyStrong, color: colors.textSecondary },
+  emptyText: { ...type.caption, marginTop: 4 },
+
+  segment: { position: 'absolute', backgroundColor: '#9db3c4', borderRadius: 2 },
+  segmentDone: { backgroundColor: colors.brandBright },
+
   marker: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#13315c',
+    position: 'absolute',
+    width: MARKER,
+    height: MARKER,
+    borderRadius: MARKER / 2,
+    backgroundColor: colors.navy,
+    borderWidth: 2.5,
+    borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#ffffff',
-    shadowColor: '#13315c',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-    elevation: 2,
+    ...shadows.card,
   },
-  markerVisited: {
-    backgroundColor: '#0f8b6d',
-  },
-  markerActive: {
-    backgroundColor: '#16a34a',
-    transform: [{ scale: 1.08 }],
-  },
-  markerText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  userWrap: {
-    position: 'absolute',
-    marginLeft: -14,
-    marginTop: -14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userPulse: {
-    position: 'absolute',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(29, 78, 216, 0.18)',
-  },
-  userMarker: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#1d4ed8',
-    borderWidth: 2,
-    borderColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userMarkerText: {
-    color: '#ffffff',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  watermark: {
-    position: 'absolute',
-    right: 10,
-    bottom: 8,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  watermarkText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#648197',
-    letterSpacing: 0.3,
-  },
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 14,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  legendUpcoming: {
-    backgroundColor: '#13315c',
-  },
-  legendActive: {
-    backgroundColor: '#16a34a',
-  },
-  legendVisited: {
-    backgroundColor: '#0f8b6d',
-  },
-  legendUser: {
-    backgroundColor: '#1d4ed8',
-  },
-  legendText: {
-    fontSize: 11,
-    color: '#5c6b7a',
-    fontWeight: '600',
-  },
+  markerVisited: { backgroundColor: colors.brand },
+  markerActive: { backgroundColor: colors.star, transform: [{ scale: 1.15 }] },
+  markerText: { color: colors.textOnDark, fontSize: 12, fontWeight: '800' },
+
+  userWrap: { position: 'absolute', width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
+  userHalo: { position: 'absolute', width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(37,99,235,0.22)' },
+  userDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#2563eb', borderWidth: 2, borderColor: colors.surface },
+
+  scale: { position: 'absolute', left: 10, bottom: 8, alignItems: 'flex-start' },
+  scaleBar: { height: 3, backgroundColor: colors.textMuted, borderRadius: 2 },
+  scaleText: { fontSize: 10, fontWeight: '700', color: colors.textMuted, marginTop: 2 },
 });
