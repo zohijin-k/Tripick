@@ -314,11 +314,7 @@ export function SmartCourseScreen() {
   }, [tourSpots, selectedStyle, selectedDuration, selectedTransport, generatedCourse]);
 
   const handlePickImage = useCallback(async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('사진 접근 권한 필요', '설정에서 사진 접근을 허용하면 대표 사진을 넣을 수 있어요.');
-      return;
-    }
+    // 시스템 사진 선택기는 고른 사진만 앱에 넘겨주므로 저장공간·사진 권한이 필요 없다
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
