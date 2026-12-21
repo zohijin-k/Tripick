@@ -1,606 +1,374 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import {
-  Alert,
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import * as Location from 'expo-location';
+import * as Haptics from 'expo-haptics';
 import type { RootStackParamList } from '../navigation/types';
-import type { Course, Spot } from '../types/course';
-import mockCourses from '../data/mockCourses';
-import { findCourse } from '../utils/courseStorage';
-import {
-  calculateDistanceMeters,
-  isWithinRadius,
-  formatDistanceM,
-} from '../utils/distance';
-import type { LatLng } from '../utils/distance';
-import {
-  getTraceProgress,
-  saveTraceProgress,
-  clearTraceProgress,
-  saveSpotCheckIn,
-} from '../utils/traceStorage';
-import { saveReview, hasReviewedCourse } from '../utils/reviewStorage';
+import type { Spot } from '../types/course';
+import { calculateDistanceMeters, formatDistanceM, isWithinRadius, type LatLng } from '../utils/distance';
+import { clearTraceProgress, getTraceProgress, saveSpotCheckIn, saveTraceProgress } from '../utils/traceStorage';
+import { hasReviewedCourse, saveReview } from '../utils/reviewStorage';
 import { rateSpotCheckIn } from '../api/backendApi';
+import { useCourse } from '../hooks/useCourse';
 import { ReviewModal } from '../components/ReviewModal';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
-
-// ─── Navigation types ─────────────────────────────────────────────────────────
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { Badge, Card, CardTitle, ProgressBar } from '../components/ui/primitives';
+import { BottomBar, Button } from '../components/ui/Button';
+import { PressableScale } from '../components/ui/PressableScale';
+import { Toast, useToast } from '../components/ui/Toast';
+import { accentFor, colors, hitSlop, radius, space, type, withAlpha } from '../theme';
 
 type TraceNavProp = NativeStackNavigationProp<RootStackParamList, 'Trace'>;
 type TraceRouteProp = RouteProp<RootStackParamList, 'Trace'>;
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const THEME_ACCENT: Record<string, string> = {
-  야경: '#0f766e',
-  카페: '#166534',
-  예술: '#047857',
-  로컬: '#15803d',
-  시장: '#0f766e',
-  자연: '#065f46',
-  음식: '#b45309',
-  역사: '#1d4ed8',
-};
-
-const GPS_RADIUS_M = 50;
-
-// GPS 스푸핑 탐지: 사람이 낼 수 없는 이동 속도(40m/s ≈ 144km/h) 초과 시
-// 위치 조작으로 간주하고 자동 체크인을 일시 보류한다.
+/** 이 반경 안에 들어오면 자동 체크인 */
+export const GPS_RADIUS_M = 50;
+/** GPS 오차가 이보다 크면 반경 판정을 믿을 수 없어 자동 체크인을 미룬다 */
+const MAX_ACCURACY_M = 50;
+/** 사람이 낼 수 없는 이동 속도(40m/s ≈ 144km/h) — 넘으면 위치 조작으로 보고 체크인 보류 */
 const MAX_HUMAN_SPEED_MPS = 40;
+/** 서버 기록에 실패한 체크인을 다시 시도하기까지 기다리는 시간 */
+const CHECKIN_RETRY_MS = 10_000;
 
-type LocationPermission = 'undetermined' | 'granted' | 'denied';
+type Permission = 'checking' | 'granted' | 'denied';
 type SpotStatus = 'visited' | 'current' | 'upcoming';
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── 다음 목적지 + GPS 상태 ───────────────────────────────────────────────────
 
-function getSpotStatus(
-  spotId: string,
-  visitedIds: string[],
-  currentSpotId: string | null,
-): SpotStatus {
-  if (visitedIds.includes(spotId)) return 'visited';
-  if (spotId === currentSpotId) return 'current';
-  return 'upcoming';
-}
-
-// ─── ProgressBar ──────────────────────────────────────────────────────────────
-
-function ProgressBar({ pct, color }: { pct: number; color: string }) {
-  return (
-    <View style={pbStyles.track}>
-      <View
-        style={[
-          pbStyles.fill,
-          {
-            width: `${Math.min(100, pct)}%` as unknown as number,
-            backgroundColor: color,
-          },
-        ]}
-      />
-    </View>
-  );
-}
-
-const pbStyles = StyleSheet.create({
-  track: { height: 8, backgroundColor: '#dce6ec', borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 4 },
-});
-
-// ─── ProgressCard ─────────────────────────────────────────────────────────────
-
-interface ProgressCardProps {
-  title: string;
-  theme: string;
-  visited: number;
-  total: number;
-  progressPct: number;
-  currentSpot: Spot | null;
-  distanceM: number | null;
-  accent: string;
-  isCompleted: boolean;
-}
-
-function ProgressCard({
-  title, theme, visited, total, progressPct,
-  currentSpot, distanceM, accent, isCompleted,
-}: ProgressCardProps) {
-  return (
-    <View style={[pcStyles.card, { borderTopColor: accent }]}>
-      <View style={pcStyles.titleRow}>
-        <View style={[pcStyles.badge, { backgroundColor: accent + '1a', borderColor: accent }]}>
-          <Text style={[pcStyles.badgeText, { color: accent }]}>{theme}</Text>
-        </View>
-        <Text style={pcStyles.title} numberOfLines={1}>{title}</Text>
-      </View>
-
-      <View style={pcStyles.statsRow}>
-        <View style={pcStyles.stat}>
-          <Text style={[pcStyles.statBig, { color: accent }]}>
-            {visited}<Text style={pcStyles.statSub}>/{total}</Text>
-          </Text>
-          <Text style={pcStyles.statLabel}>진행</Text>
-        </View>
-        <View style={pcStyles.statDiv} />
-        <View style={pcStyles.stat}>
-          <Text style={[pcStyles.statBig, { color: accent }]}>{progressPct}%</Text>
-          <Text style={pcStyles.statLabel}>완주율</Text>
-        </View>
-        <View style={pcStyles.statDiv} />
-        <View style={pcStyles.stat}>
-          <Text style={[pcStyles.statBig, isCompleted ? { color: '#059669' } : { color: '#13315c' }]}>
-            {isCompleted ? '완료' : `${total - visited}곳`}
-          </Text>
-          <Text style={pcStyles.statLabel}>남은 지점</Text>
-        </View>
-      </View>
-
-      <ProgressBar pct={progressPct} color={accent} />
-
-      {!isCompleted && currentSpot && (
-        <View style={pcStyles.nextRow}>
-          <View style={[pcStyles.nextDot, { backgroundColor: accent }]} />
-          <Text style={pcStyles.nextLabel}>다음 목적지</Text>
-          <Text style={[pcStyles.nextName, { color: accent }]} numberOfLines={1}>
-            {currentSpot.name}
-          </Text>
-          {distanceM !== null && (
-            <View style={pcStyles.distBadge}>
-              <Text style={pcStyles.distText}>{formatDistanceM(distanceM)}</Text>
-            </View>
-          )}
-        </View>
-      )}
-    </View>
-  );
-}
-
-const pcStyles = StyleSheet.create({
-  card: {
-    backgroundColor: '#fff', borderRadius: 16, padding: 18,
-    marginBottom: 12, borderTopWidth: 4,
-    shadowColor: '#13315c', shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07, shadowRadius: 8, elevation: 3,
-  },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-  badge: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-  title: { flex: 1, fontSize: 15, fontWeight: '700', color: '#13315c' },
-  statsRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
-  stat: { flex: 1, alignItems: 'center' },
-  statBig: { fontSize: 22, fontWeight: '800', lineHeight: 28 },
-  statSub: { fontSize: 14, fontWeight: '500', color: '#8a9db0' },
-  statLabel: { fontSize: 10, color: '#8a9db0', marginTop: 2 },
-  statDiv: { width: 1, height: 36, backgroundColor: '#dce6ec' },
-  nextRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    marginTop: 12, backgroundColor: '#f3f6f8',
-    borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
-  },
-  nextDot: { width: 8, height: 8, borderRadius: 4 },
-  nextLabel: { fontSize: 11, color: '#5c6b7a', fontWeight: '600' },
-  nextName: { flex: 1, fontSize: 13, fontWeight: '700', textAlign: 'right' },
-  distBadge: {
-    backgroundColor: '#13315c', borderRadius: 6,
-    paddingHorizontal: 6, paddingVertical: 2, marginLeft: 4,
-  },
-  distText: { fontSize: 11, fontWeight: '700', color: '#fff' },
-});
-
-// ─── SpotRow ──────────────────────────────────────────────────────────────────
-
-function SpotRow({
-  spot, index, status, accent,
+function NextSpotCard({
+  spot,
+  distanceM,
+  accuracyM,
+  permission,
+  spoofSuspected,
+  canCheckIn,
+  accent,
 }: {
-  spot: Spot; index: number; status: SpotStatus; accent: string;
+  spot: Spot;
+  distanceM: number | null;
+  accuracyM: number | null;
+  permission: Permission;
+  spoofSuspected: boolean;
+  canCheckIn: boolean;
+  accent: string;
 }) {
-  const isVisited = status === 'visited';
-  const isCurrent = status === 'current';
+  const hasCoords = spot.lat != null && spot.lng != null;
+  const weakSignal = accuracyM != null && accuracyM > MAX_ACCURACY_M;
+
+  let status: { text: string; tone: 'ok' | 'wait' | 'warn' };
+  if (permission === 'denied') status = { text: '위치 권한이 꺼져 있어 자동 체크인을 할 수 없어요', tone: 'warn' };
+  else if (!hasCoords) status = { text: '이 장소는 좌표가 없어 자동 체크인할 수 없어요', tone: 'warn' };
+  else if (spoofSuspected) status = { text: '비정상적인 이동 속도가 감지되어 체크인을 잠시 보류했어요', tone: 'warn' };
+  else if (distanceM == null) status = { text: '현재 위치를 찾는 중…', tone: 'wait' };
+  else if (weakSignal) status = { text: `GPS 신호가 약해요 (오차 ±${Math.round(accuracyM!)}m) · 실외로 이동해 주세요`, tone: 'warn' };
+  else if (canCheckIn) status = { text: '도착! 체크인하는 중…', tone: 'ok' };
+  else status = { text: `${GPS_RADIUS_M}m 안에 들어가면 자동으로 체크인돼요`, tone: 'wait' };
+
+  const toneColor = status.tone === 'ok' ? colors.success : status.tone === 'warn' ? colors.warning : colors.textMuted;
 
   return (
-    <View style={srStyles.row}>
-      <View style={srStyles.leftCol}>
-        {isVisited ? (
-          <View style={srStyles.iconVisited}>
-            <Text style={srStyles.iconVisitedText}>✓</Text>
-          </View>
-        ) : isCurrent ? (
-          <View style={[srStyles.iconCurrent, { borderColor: accent }]}>
-            <View style={[srStyles.iconCurrentDot, { backgroundColor: accent }]} />
-          </View>
-        ) : (
-          <View style={srStyles.iconUpcoming}>
-            <Text style={srStyles.iconUpcomingText}>{index + 1}</Text>
+    <Card accent={accent}>
+      <Text style={styles.nextLabel}>다음 목적지</Text>
+      <View style={styles.nextRow}>
+        <View style={styles.flex}>
+          <Text style={styles.nextName} numberOfLines={2} accessibilityRole="header">{spot.name}</Text>
+          {spot.address ? <Text style={styles.nextAddr} numberOfLines={1}>{spot.address}</Text> : null}
+        </View>
+        {distanceM != null && (
+          <View style={styles.distBlock} accessible accessibilityLabel={`남은 거리 ${formatDistanceM(distanceM)}`}>
+            <Text style={[styles.distValue, { color: canCheckIn ? colors.success : accent }]}>{formatDistanceM(distanceM)}</Text>
+            <Text style={styles.distUnit}>남음</Text>
           </View>
         )}
       </View>
-
-      <View style={srStyles.content}>
-        <View style={srStyles.nameRow}>
-          <Text
-            style={[
-              srStyles.name,
-              isVisited && srStyles.nameVisited,
-              isCurrent && { color: accent, fontWeight: '700' },
-            ]}
-            numberOfLines={1}
-          >
-            {spot.name}
-          </Text>
-          {isCurrent && (
-            <View style={[srStyles.badge, { backgroundColor: accent }]}>
-              <Text style={srStyles.badgeText}>현재</Text>
-            </View>
-          )}
-          {isVisited && <Text style={srStyles.visitedLabel}>방문 완료</Text>}
-        </View>
-        {spot.address ? (
-          <Text style={srStyles.address} numberOfLines={1}>{spot.address}</Text>
-        ) : null}
+      <View style={[styles.statusRow, { backgroundColor: withAlpha(toneColor, 0.08) }]} accessibilityLiveRegion="polite">
+        <View style={[styles.statusDot, { backgroundColor: toneColor }]} />
+        <Text style={[styles.statusText, { color: toneColor }]}>{status.text}</Text>
       </View>
-    </View>
-  );
-}
-
-const srStyles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
-  leftCol: { width: 32, alignItems: 'center' },
-  iconVisited: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: '#059669', alignItems: 'center', justifyContent: 'center',
-  },
-  iconVisitedText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  iconCurrent: {
-    width: 32, height: 32, borderRadius: 16,
-    borderWidth: 2.5, alignItems: 'center', justifyContent: 'center',
-  },
-  iconCurrentDot: { width: 10, height: 10, borderRadius: 5 },
-  iconUpcoming: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: '#e8f0f8', alignItems: 'center', justifyContent: 'center',
-  },
-  iconUpcomingText: { fontSize: 12, fontWeight: '700', color: '#8a9db0' },
-  content: { flex: 1 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { flex: 1, fontSize: 14, fontWeight: '600', color: '#13315c' },
-  nameVisited: { color: '#8a9db0', textDecorationLine: 'line-through' },
-  badge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
-  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  visitedLabel: { fontSize: 10, color: '#059669', fontWeight: '600' },
-  address: { fontSize: 11, color: '#8a9db0', marginTop: 2 },
-});
-
-// ─── GpsCard ──────────────────────────────────────────────────────────────────
-
-interface GpsCardProps {
-  permission: LocationPermission;
-  userLocation: LatLng | null;
-  distanceM: number | null;
-  canCheckIn: boolean;
-  hasSpotCoords: boolean;
-  accent: string;
-}
-
-function GpsCard({
-  permission, userLocation, distanceM, canCheckIn,
-  hasSpotCoords, accent,
-}: GpsCardProps) {
-  return (
-    <View style={gpsStyles.card}>
-      <View style={gpsStyles.header}>
-        <Text style={gpsStyles.headerIcon}>📡</Text>
-        <Text style={gpsStyles.headerTitle}>GPS 체크인</Text>
-        <View style={[
-          gpsStyles.permBadge,
-          permission === 'granted' && gpsStyles.permGranted,
-          permission === 'denied' && gpsStyles.permDenied,
-        ]}>
-          <Text style={[
-            gpsStyles.permText,
-            permission === 'granted' && gpsStyles.permTextGranted,
-            permission === 'denied' && gpsStyles.permTextDenied,
-          ]}>
-            {permission === 'undetermined' ? '권한 필요'
-              : permission === 'granted' ? '권한 허용됨'
-              : '권한 거부됨'}
-          </Text>
-        </View>
-      </View>
-
-      {permission === 'undetermined' && (
-        <Text style={gpsStyles.desc}>위치 권한을 확인하고 있습니다.</Text>
-      )}
-
       {permission === 'denied' && (
-        <View style={gpsStyles.deniedBox}>
-          <Text style={gpsStyles.deniedText}>
-            위치 권한이 거부되었습니다. 설정 앱에서 TRIPICK의 위치 접근을 허용해 주세요.
-          </Text>
-        </View>
+        <Button title="설정에서 위치 권한 켜기" variant="outline" color={colors.navy} onPress={() => Linking.openSettings()} style={styles.settingsBtn} />
       )}
-
-      {permission === 'granted' && (
-        <>
-          {userLocation ? (
-            <View style={gpsStyles.coordsRow}>
-              <Text style={gpsStyles.coordsLabel}>현재 위치</Text>
-              <Text style={gpsStyles.coordsValue}>
-                {userLocation.lat.toFixed(5)}, {userLocation.lng.toFixed(5)}
-              </Text>
-            </View>
-          ) : (
-            <Text style={gpsStyles.noLocHint}>현재 위치를 자동으로 찾고 있습니다.</Text>
-          )}
-
-          {userLocation && (
-            <View style={[gpsStyles.distBox, canCheckIn ? gpsStyles.distBoxOk : gpsStyles.distBoxFar]}>
-              {!hasSpotCoords ? (
-                <Text style={gpsStyles.distNote}>이 장소는 좌표 정보가 없어 자동 체크인할 수 없습니다.</Text>
-              ) : distanceM !== null ? (
-                <>
-                  <Text style={[gpsStyles.distValue, canCheckIn ? gpsStyles.distValueOk : gpsStyles.distValueFar]}>
-                    목적지까지 {formatDistanceM(distanceM)}
-                  </Text>
-                  <Text style={[gpsStyles.distStatus, canCheckIn ? gpsStyles.distStatusOk : gpsStyles.distStatusFar]}>
-                    {canCheckIn ? '도착 감지 중 · 잠시 후 자동 체크인' : `${GPS_RADIUS_M}m 이내 진입 시 자동 체크인`}
-                  </Text>
-                </>
-              ) : null}
-            </View>
-          )}
-        </>
+      {permission === 'granted' && accuracyM != null && !weakSignal && (
+        <Text style={styles.accuracy}>GPS 정확도 ±{Math.round(accuracyM)}m</Text>
       )}
-    </View>
+    </Card>
   );
 }
 
-const gpsStyles = StyleSheet.create({
-  card: {
-    backgroundColor: '#fff', borderRadius: 16, padding: 18, marginBottom: 12,
-    shadowColor: '#13315c', shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07, shadowRadius: 8, elevation: 3,
-  },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  headerIcon: { fontSize: 18 },
-  headerTitle: { flex: 1, fontSize: 14, fontWeight: '700', color: '#13315c' },
-  permBadge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: '#f1f5f9' },
-  permGranted: { backgroundColor: '#dcfce7' },
-  permDenied: { backgroundColor: '#fee2e2' },
-  permText: { fontSize: 10, fontWeight: '700', color: '#64748b' },
-  permTextGranted: { color: '#059669' },
-  permTextDenied: { color: '#ef4444' },
-  desc: { fontSize: 12, color: '#5c6b7a', lineHeight: 18, marginBottom: 12 },
-  btn: { borderRadius: 10, paddingVertical: 12, alignItems: 'center', marginBottom: 12 },
-  btnDisabled: { opacity: 0.6 },
-  btnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  deniedBox: { backgroundColor: '#fef2f2', borderRadius: 8, padding: 12 },
-  deniedText: { fontSize: 12, color: '#ef4444', lineHeight: 18 },
-  coordsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  coordsLabel: { fontSize: 11, color: '#8a9db0', fontWeight: '600' },
-  coordsValue: { fontSize: 11, color: '#334155' },
-  noLocHint: { fontSize: 12, color: '#8a9db0', marginBottom: 10 },
-  distBox: { borderRadius: 10, padding: 12, marginTop: 4 },
-  distBoxOk: { backgroundColor: '#f0fdf4', borderWidth: 1, borderColor: '#bbf7d0' },
-  distBoxFar: { backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a' },
-  distValue: { fontSize: 16, fontWeight: '800', marginBottom: 2 },
-  distValueOk: { color: '#059669' },
-  distValueFar: { color: '#b45309' },
-  distStatus: { fontSize: 12, fontWeight: '600' },
-  distStatusOk: { color: '#059669' },
-  distStatusFar: { color: '#92400e' },
-  distNote: { fontSize: 12, color: '#5c6b7a' },
-});
+// ─── 장소 타임라인 ────────────────────────────────────────────────────────────
 
-// ─── CompletionCard ───────────────────────────────────────────────────────────
-
-function CompletionCard({ title, total }: { title: string; total: number }) {
+function SpotTimeline({ spots, statusOf, accent }: { spots: Spot[]; statusOf: (id: string) => SpotStatus; accent: string }) {
   return (
-    <View style={ccStyles.card}>
-      <Text style={ccStyles.emoji}>🎉</Text>
-      <Text style={ccStyles.heading}>코스 완료!</Text>
-      <Text style={ccStyles.sub}>{title}의 {total}개 장소를 모두 방문했습니다.</Text>
-      <Text style={ccStyles.note}>리뷰가 저장되었거나 작성 가능합니다.</Text>
-    </View>
+    <Card>
+      <CardTitle>장소 목록</CardTitle>
+      {spots.map((spot, i) => {
+        const status = statusOf(spot.id);
+        const last = i === spots.length - 1;
+        const nextVisited = !last && statusOf(spots[i + 1].id) === 'visited';
+        return (
+          <View
+            key={spot.id}
+            style={styles.tlRow}
+            accessible
+            accessibilityLabel={`${i + 1}번 ${spot.name}, ${status === 'visited' ? '방문 완료' : status === 'current' ? '다음 목적지' : '예정'}`}
+          >
+            <View style={styles.tlRail}>
+              <View
+                style={[
+                  styles.tlDot,
+                  status === 'visited' && { backgroundColor: colors.brand, borderColor: colors.brand },
+                  status === 'current' && { borderColor: accent, backgroundColor: withAlpha(accent, 0.12) },
+                ]}
+              >
+                <Text style={[styles.tlDotText, status === 'visited' && { color: colors.textOnDark }, status === 'current' && { color: accent }]}>
+                  {status === 'visited' ? '✓' : i + 1}
+                </Text>
+              </View>
+              {!last && <View style={[styles.tlLine, status === 'visited' && nextVisited && { backgroundColor: colors.brand }]} />}
+            </View>
+            <View style={[styles.tlBody, last && { paddingBottom: 0 }]}>
+              <Text
+                style={[styles.tlName, status === 'visited' && styles.tlNameDone, status === 'current' && { color: accent }]}
+                numberOfLines={1}
+              >
+                {spot.name}
+              </Text>
+              {status === 'current' ? <Badge label="다음 목적지" color={withAlpha(accent, 0.12)} /> : null}
+            </View>
+          </View>
+        );
+      })}
+    </Card>
   );
 }
 
-const ccStyles = StyleSheet.create({
-  card: {
-    backgroundColor: '#f0fdf4', borderRadius: 16, padding: 24, marginBottom: 12,
-    alignItems: 'center', borderWidth: 1.5, borderColor: '#bbf7d0',
-  },
-  emoji: { fontSize: 40, marginBottom: 8 },
-  heading: { fontSize: 22, fontWeight: '800', color: '#059669', marginBottom: 6 },
-  sub: { fontSize: 14, color: '#065f46', textAlign: 'center', lineHeight: 20, marginBottom: 10 },
-  note: { fontSize: 11, color: '#6b7280', textAlign: 'center' },
-});
+// ─── 체크인 직후 스팟 별점 ────────────────────────────────────────────────────
 
-// ─── TraceScreen ──────────────────────────────────────────────────────────────
+function RatingPrompt({ name, onRate, onDismiss }: { name: string; onRate: (v: number) => void; onDismiss: () => void }) {
+  const [hover, setHover] = useState(0);
+  return (
+    <Card style={styles.ratingCard}>
+      <View style={styles.ratingHeader}>
+        <View style={styles.flex}>
+          <Text style={styles.ratingTitle}>{name}, 어땠어요?</Text>
+          <Text style={styles.ratingSub}>체크인한 사람만 남길 수 있는 방문 인증 별점이에요</Text>
+        </View>
+        <Pressable onPress={onDismiss} hitSlop={hitSlop} accessibilityRole="button" accessibilityLabel="별점 남기지 않기">
+          <Text style={styles.ratingDismiss}>나중에</Text>
+        </Pressable>
+      </View>
+      <View style={styles.starsRow} accessibilityRole="radiogroup" accessibilityLabel="별점 선택">
+        {[1, 2, 3, 4, 5].map((v) => (
+          <PressableScale
+            key={v}
+            scaleTo={0.85}
+            onPressIn={() => setHover(v)}
+            onPress={() => onRate(v)}
+            accessibilityRole="radio"
+            accessibilityLabel={`${v}점`}
+            accessibilityState={{ checked: hover === v }}
+            hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
+          >
+            <Text style={[styles.star, v <= hover && { color: colors.star }]}>★</Text>
+          </PressableScale>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+// ─── 완주 카드 ────────────────────────────────────────────────────────────────
+
+function CompletionCard({ title, total, demo, reviewed, onReview }: { title: string; total: number; demo: boolean; reviewed: boolean; onReview: () => void }) {
+  return (
+    <Card style={styles.doneCard}>
+      <Text style={styles.doneEmoji}>🎉</Text>
+      <Text style={styles.doneTitle} accessibilityRole="header">코스 완주!</Text>
+      <Text style={styles.doneText}>
+        {title}의 {total}곳을 모두 {demo ? '체험 모드로 둘러봤어요' : '방문했어요'}.
+      </Text>
+      {demo && <Text style={styles.doneNote}>체험 기록은 실제 랭킹에 반영되지 않아요.</Text>}
+      {!reviewed && <Button title="리뷰 남기기" color={colors.success} onPress={onReview} style={styles.doneBtn} />}
+    </Card>
+  );
+}
+
+// ─── 화면 ─────────────────────────────────────────────────────────────────────
 
 export function TraceScreen() {
   const navigation = useNavigation<TraceNavProp>();
-  const route = useRoute<TraceRouteProp>();
-  const { courseId } = route.params;
+  const { courseId } = useRoute<TraceRouteProp>().params;
+  const { course, status: courseStatus } = useCourse(courseId);
+  const { toast, show: showToast } = useToast();
 
-  // ── Persistent progress state ──────────────────────────────────────────────
   const [isInitialized, setIsInitialized] = useState(false);
   const [visitedSpotIds, setVisitedSpotIds] = useState<string[]>([]);
 
-  // ── GPS state ──────────────────────────────────────────────────────────────
-  const [locationPermission, setLocationPermission] = useState<LocationPermission>('undetermined');
+  const [permission, setPermission] = useState<Permission>('checking');
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
-  const [checkInNotice, setCheckInNotice] = useState<string | null>(null);
-  const checkingSpotIdRef = useRef<string | null>(null);
-
-  // ── 스팟 별점: 체크인 직후에만 노출되는 프롬프트 (방문 검증된 별점) ────────
-  const [ratingPrompt, setRatingPrompt] = useState<{ spotId: string; name: string } | null>(null);
-
-  // ── 스푸핑 탐지 state ──────────────────────────────────────────────────────
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
+  const [spoofSuspected, setSpoofSuspected] = useState(false);
   const lastFixRef = useRef<{ lat: number; lng: number; t: number } | null>(null);
   const lastSpeedKmhRef = useRef<number | null>(null);
-  const [spoofSuspected, setSpoofSuspected] = useState(false);
+  /** 진행 중인 체크인 요청 — 같은 스팟 중복 전송과 버튼 연타를 막는다 */
+  const checkingRef = useRef<string | null>(null);
+  /** 서버가 기록하지 못한 체크인 — 같은 스팟은 잠시 뒤에 다시 시도한다 */
+  const failedRef = useRef<{ spotId: string; at: number } | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 설정 앱에서 권한을 켜고 돌아왔을 때 GPS를 다시 시작하기 위한 값 */
+  const [permissionNonce, setPermissionNonce] = useState(0);
+  /** 이번 수행에서 체험 체크인이 있었는지 — 완주 문구에 사용 */
+  const [usedDemo, setUsedDemo] = useState(false);
 
-  // ── 체험 모드 (심사·시연용: GPS 없이 가상 수행) ────────────────────────────
+  const [ratingPrompt, setRatingPrompt] = useState<{ spotId: string; name: string } | null>(null);
   const [demoMode, setDemoMode] = useState(false);
-
-  // ── Review state ───────────────────────────────────────────────────────────
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewed, setReviewed] = useState(true);
 
-  // ── Course state: sync init from mockCourses, async fallback for user courses ─
-  const [course, setCourse] = useState<Course | null>(
-    () => mockCourses.find((c) => c.id === courseId) ?? null,
-  );
-  const [courseLoaded, setCourseLoaded] = useState<boolean>(
-    () => mockCourses.some((c) => c.id === courseId),
-  );
-
-  useEffect(() => {
-    if (courseLoaded) return;
-    let active = true;
-    findCourse(courseId).then((found) => {
-      if (active) { setCourse(found); setCourseLoaded(true); }
-    });
-    return () => { active = false; };
-  }, [courseId, courseLoaded]);
-
-  // ── Derived values ─────────────────────────────────────────────────────────
+  // ── 파생 값 ──
   const allSpots = course?.spots ?? [];
   const totalCount = allSpots.length;
-  const visitedCount = visitedSpotIds.length;
+  const visitedSet = useMemo(() => new Set(visitedSpotIds), [visitedSpotIds]);
+  const visitedCount = allSpots.filter((s) => visitedSet.has(s.id)).length;
   const progressPct = totalCount > 0 ? Math.round((visitedCount / totalCount) * 100) : 0;
-  const currentSpot = useMemo(
-    () => allSpots.find((s) => !visitedSpotIds.includes(s.id)) ?? null,
-    [allSpots, visitedSpotIds],
-  );
+  const currentSpot = useMemo(() => allSpots.find((s) => !visitedSet.has(s.id)) ?? null, [allSpots, visitedSet]);
   const isCompleted = totalCount > 0 && visitedCount === totalCount;
-  const accent = THEME_ACCENT[course?.theme ?? ''] ?? '#0f8b6d';
-  const hasSpotCoords = currentSpot?.lat != null && currentSpot?.lng != null;
+  const accent = accentFor(course?.theme);
 
-  const distanceToCurrentSpot = useMemo<number | null>(() => {
-    if (!userLocation || !currentSpot?.lat || !currentSpot?.lng) return null;
-    return calculateDistanceMeters(
-      userLocation.lat, userLocation.lng,
-      currentSpot.lat, currentSpot.lng,
-    );
+  const distanceToCurrent = useMemo(() => {
+    if (!userLocation || currentSpot?.lat == null || currentSpot?.lng == null) return null;
+    return calculateDistanceMeters(userLocation.lat, userLocation.lng, currentSpot.lat, currentSpot.lng);
   }, [userLocation, currentSpot]);
 
-  const canGpsCheckIn = useMemo(
-    () =>
-      !!userLocation &&
-      !!currentSpot &&
-      !spoofSuspected &&
-      isWithinRadius(userLocation, currentSpot, GPS_RADIUS_M),
-    [userLocation, currentSpot, spoofSuspected],
-  );
+  const canGpsCheckIn =
+    !demoMode &&
+    permission === 'granted' &&
+    !!userLocation &&
+    !!currentSpot &&
+    !spoofSuspected &&
+    (accuracyM == null || accuracyM <= MAX_ACCURACY_M) &&
+    isWithinRadius(userLocation, currentSpot, GPS_RADIUS_M);
 
-  // ── Load progress from AsyncStorage on mount ───────────────────────────────
+  // ── 진행 기록 불러오기·저장 ──
   useEffect(() => {
     let active = true;
-    (async () => {
-      const saved = await getTraceProgress(courseId);
-      if (active) {
-        setVisitedSpotIds(saved);
-        setIsInitialized(true);
-      }
-    })();
+    getTraceProgress(courseId).then((saved) => {
+      if (!active) return;
+      setVisitedSpotIds(saved);
+      setIsInitialized(true);
+    });
     return () => { active = false; };
   }, [courseId]);
 
-  // ── Persist progress whenever visitedSpotIds changes (after init) ──────────
   useEffect(() => {
-    if (!isInitialized) return;
-    saveTraceProgress(courseId, visitedSpotIds);
+    if (isInitialized) void saveTraceProgress(courseId, visitedSpotIds);
   }, [isInitialized, visitedSpotIds, courseId]);
 
-  // ── Show ReviewModal when course completes (if not already reviewed) ────────
+  // ── 완주하면 (아직 안 썼을 때만) 리뷰 요청 ──
   useEffect(() => {
     if (!isInitialized || !isCompleted) return;
     let active = true;
-    (async () => {
-      const already = await hasReviewedCourse(courseId);
-      if (active && !already) setShowReviewModal(true);
-    })();
+    hasReviewedCourse(courseId).then((already) => {
+      if (!active) return;
+      setReviewed(already);
+      if (!already) setShowReviewModal(true);
+    });
     return () => { active = false; };
   }, [isInitialized, isCompleted, courseId]);
 
-  const markCurrentSpotVisited = useCallback(async () => {
-    if (!currentSpot || !userLocation || checkingSpotIdRef.current === currentSpot.id) return;
-    checkingSpotIdRef.current = currentSpot.id;
-    // 위치 정직성: 원좌표 대신 기기에서 계산한 파생값(거리·속도)만 전송
-    const serverVisitedIds = await saveSpotCheckIn({
-      courseId,
-      spotId: currentSpot.id,
-      distanceMeters:
-        distanceToCurrentSpot != null ? Number(distanceToCurrentSpot.toFixed(1)) : undefined,
-      speedKmh: lastSpeedKmhRef.current ?? undefined,
-      isManual: false,
-    });
-    if (serverVisitedIds) {
-      setVisitedSpotIds(serverVisitedIds);
-    } else {
-      setVisitedSpotIds((prev) => (prev.includes(currentSpot.id) ? prev : [...prev, currentSpot.id]));
-    }
-    setCheckInNotice(`${currentSpot.name} 도착 · 자동 체크인 완료`);
-    setTimeout(() => setCheckInNotice(null), 3500);
-    setRatingPrompt({ spotId: currentSpot.id, name: currentSpot.name });
-  }, [courseId, currentSpot, userLocation, distanceToCurrentSpot]);
+  // ── 체크인 공통 처리 ──
+  const checkIn = useCallback(
+    async (spot: Spot, opts: { manual: boolean; distanceMeters?: number }) => {
+      if (checkingRef.current) return;
+      checkingRef.current = spot.id;
+      try {
+        // 위치 정직성: 원좌표 대신 기기에서 계산한 파생값(거리·속도)만 전송
+        const outcome = await saveSpotCheckIn({
+          courseId,
+          spotId: spot.id,
+          distanceMeters: opts.distanceMeters != null ? Number(opts.distanceMeters.toFixed(1)) : undefined,
+          speedKmh: opts.manual ? undefined : lastSpeedKmhRef.current ?? undefined,
+          isManual: opts.manual,
+        });
+        if (outcome.kind === 'rejected') {
+          // 서버가 거부한 체크인(속도 검증 실패 등)은 기기에도 방문 처리하지 않고, 잠시 뒤 다시 시도
+          failedRef.current = { spotId: spot.id, at: Date.now() };
+          if (retryTimer.current) clearTimeout(retryTimer.current);
+          retryTimer.current = setTimeout(() => setRetryTick((t) => t + 1), CHECKIN_RETRY_MS);
+          showToast(
+            outcome.status === 429 ? '요청이 많아요. 잠시 후 다시 체크인할게요' : '체크인이 확인되지 않았어요. 잠시 후 다시 시도할게요',
+            'warning',
+          );
+          return;
+        }
+        failedRef.current = null;
+        // 오프라인이거나 기기에만 저장된 코스면 기기 기록으로 진행
+        setVisitedSpotIds((prev) =>
+          outcome.kind === 'recorded' ? outcome.visitedSpotIds : prev.includes(spot.id) ? prev : [...prev, spot.id],
+        );
+        if (opts.manual) setUsedDemo(true);
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        showToast(opts.manual ? `${spot.name} 도착 (체험)` : `${spot.name} 도착 · 자동 체크인 완료`);
+        setRatingPrompt({ spotId: spot.id, name: spot.name });
+      } finally {
+        checkingRef.current = null;
+      }
+    },
+    [courseId, showToast],
+  );
 
   useEffect(() => {
-    checkingSpotIdRef.current = null;
-  }, [currentSpot?.id]);
+    const failed = failedRef.current;
+    if (failed && failed.spotId === currentSpot?.id && Date.now() - failed.at < CHECKIN_RETRY_MS) return;
+    if (canGpsCheckIn && currentSpot) void checkIn(currentSpot, { manual: false, distanceMeters: distanceToCurrent ?? undefined });
+  }, [canGpsCheckIn, currentSpot, distanceToCurrent, checkIn, retryTick]);
 
-  // ── 체험 모드: 버튼으로 가상 체크인 (서버에는 isManual로 구분 기록) ────────
-  const handleDemoCheckIn = useCallback(async () => {
-    if (!currentSpot) return;
-    const virtualLocation =
-      currentSpot.lat != null && currentSpot.lng != null
-        ? { lat: currentSpot.lat, lng: currentSpot.lng }
-        : null;
-    if (virtualLocation) setUserLocation(virtualLocation);
-    const serverVisitedIds = await saveSpotCheckIn({
-      courseId,
-      spotId: currentSpot.id,
-      distanceMeters: 0,
-      isManual: true,
+  useEffect(() => () => {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+  }, []);
+
+  // 설정에서 위치 권한을 켜고 돌아오면 GPS 감시를 다시 시작
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && permission === 'denied') setPermissionNonce((n) => n + 1);
     });
-    if (serverVisitedIds) {
-      setVisitedSpotIds(serverVisitedIds);
-    } else {
-      setVisitedSpotIds((prev) => (prev.includes(currentSpot.id) ? prev : [...prev, currentSpot.id]));
-    }
-    setCheckInNotice(`${currentSpot.name} 도착 (체험) · 체크인 완료`);
-    setTimeout(() => setCheckInNotice(null), 2500);
-    setRatingPrompt({ spotId: currentSpot.id, name: currentSpot.name });
-  }, [courseId, currentSpot]);
+    return () => sub.remove();
+  }, [permission]);
 
-  // ── 스팟 별점 저장 (서버가 체크인 여부를 강제 — 방문 검증된 별점) ──────────
+  const exitDemoMode = useCallback(() => {
+    // 체험 중 옮겨 둔 가상 위치를 지워, 실제 GPS 판정에 섞이지 않게 한다
+    setDemoMode(false);
+    setUserLocation(null);
+    setAccuracyM(null);
+    setSpoofSuspected(false);
+    lastFixRef.current = null;
+  }, []);
+
+  const handleDemoCheckIn = useCallback(() => {
+    if (!currentSpot) return;
+    if (currentSpot.lat != null && currentSpot.lng != null) setUserLocation({ lat: currentSpot.lat, lng: currentSpot.lng });
+    void checkIn(currentSpot, { manual: true, distanceMeters: 0 });
+  }, [currentSpot, checkIn]);
+
   const handleRateSpot = useCallback(
     async (rating: number) => {
       if (!ratingPrompt) return;
       const { spotId, name } = ratingPrompt;
       setRatingPrompt(null);
       const saved = await rateSpotCheckIn({ courseId, spotId, rating });
-      setCheckInNotice(
-        saved ? `${name} · 별점 ${rating}점 저장 완료` : `${name} · 별점을 저장하지 못했어요`,
-      );
-      setTimeout(() => setCheckInNotice(null), 2000);
+      showToast(saved ? `${name} · 별점 ${rating}점 저장` : `${name} · 별점을 저장하지 못했어요`, saved ? 'success' : 'warning');
     },
-    [courseId, ratingPrompt],
+    [courseId, ratingPrompt, showToast],
   );
 
   const handleDemoModeStart = useCallback(() => {
     Alert.alert(
       '체험 모드',
-      '전주에 있지 않아도 코스 수행 과정을 체험할 수 있어요.\n체험 체크인은 실제 GPS 기록과 구분되어 저장됩니다.',
+      '전주에 있지 않아도 코스 수행 과정을 체험할 수 있어요.\n체험 체크인은 실제 GPS 기록과 구분되어 저장되고 랭킹에 반영되지 않아요.',
       [
         { text: '취소', style: 'cancel' },
         { text: '시작하기', onPress: () => setDemoMode(true) },
@@ -608,384 +376,261 @@ export function TraceScreen() {
     );
   }, []);
 
+  // ── GPS 감시: 완주했거나 체험 모드면 멈춰 배터리를 아낀다 ──
+  const tracking = isInitialized && !isCompleted && !demoMode;
   useEffect(() => {
+    if (!tracking) return;
     let subscription: Location.LocationSubscription | null = null;
     let active = true;
     (async () => {
-      const currentPermission = await Location.getForegroundPermissionsAsync();
-      const permission = currentPermission.status === 'granted'
-        ? currentPermission
-        : await Location.requestForegroundPermissionsAsync();
+      const current = await Location.getForegroundPermissionsAsync();
+      const granted = current.status === 'granted' ? current : await Location.requestForegroundPermissionsAsync();
       if (!active) return;
-      if (permission.status !== 'granted') {
-        setLocationPermission('denied');
+      if (granted.status !== 'granted') {
+        setPermission('denied');
         return;
       }
-      setLocationPermission('granted');
+      setPermission('granted');
       subscription = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, distanceInterval: 3, timeInterval: 2000 },
         (location) => {
-          const fix = {
-            lat: location.coords.latitude,
-            lng: location.coords.longitude,
-            t: location.timestamp,
-          };
-          // 스푸핑 탐지: 직전 위치 대비 이동 속도 계산
+          const fix = { lat: location.coords.latitude, lng: location.coords.longitude, t: location.timestamp };
           const prev = lastFixRef.current;
           if (prev && fix.t > prev.t) {
-            const dist = calculateDistanceMeters(prev.lat, prev.lng, fix.lat, fix.lng) ?? 0;
-            const seconds = Math.max(0.5, (fix.t - prev.t) / 1000);
-            const speedMps = dist / seconds;
+            const moved = calculateDistanceMeters(prev.lat, prev.lng, fix.lat, fix.lng) ?? 0;
+            const speedMps = moved / Math.max(0.5, (fix.t - prev.t) / 1000);
             lastSpeedKmhRef.current = Number((speedMps * 3.6).toFixed(1));
             setSpoofSuspected(speedMps > MAX_HUMAN_SPEED_MPS);
           }
           lastFixRef.current = fix;
+          setAccuracyM(location.coords.accuracy ?? null);
           setUserLocation({ lat: fix.lat, lng: fix.lng });
         },
       );
-    })().catch(() => setLocationPermission('denied'));
-    return () => { active = false; subscription?.remove(); };
-  }, []);
+      // 구독이 끝나기 전에 화면을 떠났다면 바로 해제
+      if (!active) subscription.remove();
+    })().catch(() => setPermission('denied'));
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, [tracking, permissionNonce]);
 
-  useEffect(() => {
-    if (canGpsCheckIn) void markCurrentSpotVisited();
-  }, [canGpsCheckIn, markCurrentSpotVisited]);
-
-  const handleReviewSubmit = useCallback(async (rating: number, comment: string) => {
-    // 리뷰 작성 시점 완주율을 함께 저장 → 70% 미만 리뷰는 가중치 1/3로 반영
-    await saveReview({ courseId, rating, comment, completionRate: progressPct });
-    setShowReviewModal(false);
-    Alert.alert('리뷰 저장 완료 🎉', '소중한 후기를 남겨 주셔서 감사합니다!');
-  }, [courseId, progressPct]);
+  const handleReviewSubmit = useCallback(
+    async (rating: number, comment: string) => {
+      // 리뷰 작성 시점 완주율을 함께 저장 → 70% 미만 리뷰는 가중치 1/3로 반영
+      await saveReview({ courseId, rating, comment, completionRate: progressPct });
+      setShowReviewModal(false);
+      setReviewed(true);
+      showToast('리뷰를 남겨 주셔서 고마워요!');
+    },
+    [courseId, progressPct, showToast],
+  );
 
   const handleReset = useCallback(() => {
-    Alert.alert(
-      '진행 상태 초기화',
-      '방문 기록을 모두 삭제하고 처음부터 다시 시작합니다.\n(작성한 리뷰는 유지됩니다)',
-      [
-        { text: '취소', style: 'cancel' },
-        {
-          text: '초기화',
-          style: 'destructive',
-          onPress: async () => {
-            if (await clearTraceProgress(courseId)) {
-              setVisitedSpotIds([]);
-            } else {
-              Alert.alert('초기화하지 못했어요', '서버에 연결한 뒤 다시 시도해 주세요. 방문 기록은 그대로 있습니다.');
-            }
-          },
+    Alert.alert('진행 상태 초기화', '방문 기록을 모두 지우고 처음부터 다시 시작합니다.\n(작성한 리뷰는 유지됩니다)', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '초기화',
+        style: 'destructive',
+        onPress: async () => {
+          if (await clearTraceProgress(courseId)) {
+            setVisitedSpotIds([]);
+            setRatingPrompt(null);
+          } else {
+            Alert.alert('초기화하지 못했어요', '서버에 연결한 뒤 다시 시도해 주세요. 방문 기록은 그대로 있습니다.');
+          }
         },
-      ],
-    );
+      },
+    ]);
   }, [courseId]);
 
-  // ── Not-found guard (all hooks above) ─────────────────────────────────────
-  if (!courseLoaded) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundText}>코스 불러오는 중…</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
   if (!course) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundText}>코스를 찾을 수 없습니다.</Text>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Text style={styles.backLink}>← 돌아가기</Text>
-          </TouchableOpacity>
+      <View style={styles.root}>
+        <ScreenHeader title="코스 수행" onBack={() => navigation.goBack()} />
+        <View style={styles.center}>
+          <Text style={type.body}>{courseStatus === 'missing' ? '코스를 찾을 수 없어요.' : '코스를 불러오는 중…'}</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
+  const statusOf = (id: string): SpotStatus => (visitedSet.has(id) ? 'visited' : id === currentSpot?.id ? 'current' : 'upcoming');
+
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      {/* ── Top bar ── */}
-      <View style={[styles.topBar, { backgroundColor: accent }]}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => navigation.goBack()}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={styles.backBtnText}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.topBarTitle} numberOfLines={1}>코스 수행 중</Text>
-        {demoMode && (
-          <View style={styles.demoBadge}>
-            <Text style={styles.demoBadgeText}>체험 모드</Text>
-          </View>
-        )}
-        <Text style={styles.topBarProgress}>{visitedCount}/{totalCount}</Text>
+    <View style={styles.root}>
+      <ScreenHeader
+        eyebrow={demoMode ? '체험 모드 · 가상 이동' : '코스 수행 중'}
+        title={course.title}
+        tint={accent}
+        onBack={() => navigation.goBack()}
+        right={<Text style={styles.headerProgress} accessibilityLabel={`${totalCount}곳 중 ${visitedCount}곳 방문`}>{visitedCount}/{totalCount}</Text>}
+      />
+      <View style={[styles.progressStrip, { backgroundColor: accent }]}>
+        <ProgressBar pct={progressPct} color={colors.textOnDark} height={5} />
       </View>
 
-      {/* ── Scroll body ── */}
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <ProgressCard
-          title={course.title}
-          theme={course.theme}
-          visited={visitedCount}
-          total={totalCount}
-          progressPct={progressPct}
-          currentSpot={currentSpot}
-          distanceM={distanceToCurrentSpot}
-          accent={accent}
-          isCompleted={isCompleted}
-        />
+      <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {ratingPrompt && <RatingPrompt name={ratingPrompt.name} onRate={handleRateSpot} onDismiss={() => setRatingPrompt(null)} />}
+
+        {isCompleted ? (
+          <CompletionCard
+            title={course.title}
+            total={totalCount}
+            demo={demoMode || usedDemo}
+            reviewed={reviewed}
+            onReview={() => setShowReviewModal(true)}
+          />
+        ) : currentSpot && !demoMode ? (
+          <NextSpotCard
+            spot={currentSpot}
+            distanceM={distanceToCurrent}
+            accuracyM={accuracyM}
+            permission={permission}
+            spoofSuspected={spoofSuspected}
+            canCheckIn={canGpsCheckIn}
+            accent={accent}
+          />
+        ) : null}
 
         <CourseMapPreview
           spots={allSpots}
           visitedSpotIds={visitedSpotIds}
           activeSpotId={currentSpot?.id ?? null}
           userLocation={userLocation}
-          height={236}
+          height={240}
         />
 
-        {/* Spot list */}
-        <View style={styles.spotCard}>
-          <Text style={styles.spotCardTitle}>장소 목록</Text>
-          {allSpots.map((spot, i) => {
-            const status = getSpotStatus(spot.id, visitedSpotIds, currentSpot?.id ?? null);
-            return (
-              <React.Fragment key={spot.id}>
-                {i > 0 && (
-                  <View
-                    style={[
-                      styles.connector,
-                      visitedSpotIds.includes(allSpots[i - 1].id)
-                        ? styles.connectorVisited
-                        : styles.connectorPending,
-                    ]}
-                  />
-                )}
-                <SpotRow spot={spot} index={i} status={status} accent={accent} />
-              </React.Fragment>
-            );
-          })}
-        </View>
-
-        {!demoMode && (
-          <GpsCard
-            permission={locationPermission}
-            userLocation={userLocation}
-            distanceM={distanceToCurrentSpot}
-            canCheckIn={canGpsCheckIn}
-            hasSpotCoords={hasSpotCoords}
-            accent={accent}
-          />
-        )}
-
-        {!demoMode && spoofSuspected && (
-          <View style={styles.spoofNotice}>
-            <Text style={styles.spoofNoticeIcon}>⚠️</Text>
-            <Text style={styles.spoofNoticeText}>
-              비정상적인 이동 속도가 감지되어 자동 체크인을 잠시 보류했어요.
-            </Text>
-          </View>
-        )}
+        <SpotTimeline spots={allSpots} statusOf={statusOf} accent={accent} />
 
         {!demoMode && !isCompleted && (
-          <TouchableOpacity style={styles.demoEntry} onPress={handleDemoModeStart} activeOpacity={0.8}>
+          <Pressable onPress={handleDemoModeStart} accessibilityRole="button" style={styles.demoEntry}>
             <Text style={styles.demoEntryText}>
               지금 전주에 없다면? <Text style={styles.demoEntryStrong}>체험 모드로 둘러보기 →</Text>
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         )}
 
-        {checkInNotice && (
-          <View style={styles.checkInNotice}>
-            <Text style={styles.checkInNoticeIcon}>✓</Text>
-            <Text style={styles.checkInNoticeText}>{checkInNotice}</Text>
-          </View>
+        {visitedCount > 0 && (
+          <Pressable onPress={handleReset} accessibilityRole="button" style={styles.resetBtn}>
+            <Text style={styles.resetText}>진행 상태 초기화</Text>
+          </Pressable>
         )}
-
-        {ratingPrompt && (
-          <View style={styles.ratingPrompt}>
-            <View style={styles.ratingPromptBody}>
-              <Text style={styles.ratingPromptTitle}>{ratingPrompt.name}, 어땠어요?</Text>
-              <Text style={styles.ratingPromptSub}>체크인한 사람만 남길 수 있는 별점이에요</Text>
-              <View style={styles.ratingStarsRow}>
-                {[1, 2, 3, 4, 5].map((value) => (
-                  <TouchableOpacity
-                    key={value}
-                    onPress={() => handleRateSpot(value)}
-                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.ratingStar}>☆</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-            <TouchableOpacity
-              onPress={() => setRatingPrompt(null)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={styles.ratingDismiss}>✕</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {isCompleted && <CompletionCard title={course.title} total={totalCount} />}
-
-        {/* Reset progress link */}
-        <TouchableOpacity style={styles.resetBtn} onPress={handleReset}>
-          <Text style={styles.resetBtnText}>진행 상태 초기화</Text>
-        </TouchableOpacity>
-
-        <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      {/* ── Fixed bottom bar ── */}
-      {isCompleted ? (
-        <View style={styles.bottomBar}>
-          <TouchableOpacity style={styles.doneBtn} onPress={() => navigation.navigate('Home')}>
-            <Text style={styles.doneBtnText}>홈으로 돌아가기</Text>
-          </TouchableOpacity>
-        </View>
-      ) : demoMode ? (
-        <View style={styles.bottomBar}>
-          <TouchableOpacity
-            style={[styles.demoCheckInBtn, { backgroundColor: accent }]}
-            onPress={handleDemoCheckIn}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.demoCheckInLabel}>체험 모드 · 가상 이동</Text>
-            <Text style={styles.demoCheckInText} numberOfLines={1}>
-              {currentSpot?.name ?? '다음 지점'} 도착하기
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.demoExitBtn} onPress={() => setDemoMode(false)}>
-            <Text style={styles.demoExitText}>체험 모드 종료</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.autoBar}>
-          <View style={[styles.liveDot, { backgroundColor: locationPermission === 'granted' ? '#22c55e' : '#f59e0b' }]} />
-          <View style={styles.autoBarText}>
-            <Text style={styles.autoBarTitle}>GPS 자동 체크인 {locationPermission === 'granted' ? '활성화' : '대기 중'}</Text>
-            <Text style={styles.autoBarSpot} numberOfLines={1}>{currentSpot?.name ?? '다음 목적지 확인 중'}</Text>
+      <BottomBar>
+        {isCompleted ? (
+          <Button title="홈으로 돌아가기" color={colors.success} onPress={() => navigation.popToTop()} />
+        ) : demoMode ? (
+          <>
+            <Button
+              title={`${currentSpot?.name ?? '다음 지점'} 도착하기`}
+              subtitle="체험 모드 · 가상 이동"
+              color={accent}
+              onPress={handleDemoCheckIn}
+            />
+            <Button title="체험 모드 끝내기" variant="ghost" color={colors.textMuted} onPress={exitDemoMode} />
+          </>
+        ) : (
+          <View style={styles.autoBar} accessibilityLiveRegion="polite">
+            <View style={[styles.liveDot, { backgroundColor: permission === 'granted' ? colors.live : colors.star }]} />
+            <View style={styles.flex}>
+              <Text style={styles.autoTitle}>
+                GPS 자동 체크인 {permission === 'granted' ? '켜짐' : permission === 'checking' ? '준비 중' : '꺼짐'}
+              </Text>
+              <Text style={styles.autoSub} numberOfLines={1}>
+                {currentSpot ? `다음: ${currentSpot.name}` : '다음 목적지 확인 중'}
+              </Text>
+            </View>
+            {distanceToCurrent != null && <Text style={[styles.autoDist, { color: accent }]}>{formatDistanceM(distanceToCurrent)}</Text>}
           </View>
-          {distanceToCurrentSpot != null && <Text style={styles.autoBarDistance}>{formatDistanceM(distanceToCurrentSpot)}</Text>}
-        </View>
-      )}
+        )}
+      </BottomBar>
 
-      {/* ── Review modal ── */}
+      <Toast toast={toast} bottom={110} />
+
       <ReviewModal
         visible={showReviewModal}
         courseTitle={course.title}
         onClose={() => setShowReviewModal(false)}
         onSubmit={handleReviewSubmit}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f3f6f8' },
+  root: { flex: 1, backgroundColor: colors.bg },
+  flex: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: space.lg, paddingBottom: space.xxl },
+  headerProgress: { color: colors.textOnDark, fontSize: 15, fontWeight: '800' },
+  progressStrip: { paddingHorizontal: space.lg, paddingBottom: space.md },
 
-  topBar: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingTop: 52, paddingBottom: 14, paddingHorizontal: 20, gap: 12,
+  nextLabel: { ...type.micro, marginBottom: 4 },
+  nextRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  nextName: { ...type.title, fontSize: 21 },
+  nextAddr: { ...type.caption, marginTop: 3 },
+  distBlock: { alignItems: 'flex-end' },
+  distValue: { fontSize: 26, fontWeight: '800', letterSpacing: -0.8 },
+  distUnit: { ...type.micro, marginTop: -2 },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginTop: space.md + 2,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
   },
-  backBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  backBtnText: { color: '#fff', fontSize: 22, fontWeight: '600' },
-  topBarTitle: { flex: 1, color: '#fff', fontSize: 16, fontWeight: '700' },
-  topBarProgress: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '700' },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusText: { flex: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  accuracy: { ...type.caption, fontSize: 11, marginTop: space.sm, textAlign: 'right' },
+  settingsBtn: { marginTop: space.md, minHeight: 44 },
 
-  scroll: { flex: 1 },
-  content: { padding: 16 },
-
-  spotCard: {
-    backgroundColor: '#fff', borderRadius: 16, padding: 18, marginBottom: 12,
-    shadowColor: '#13315c', shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07, shadowRadius: 8, elevation: 3,
+  tlRow: { flexDirection: 'row', gap: space.md },
+  tlRail: { alignItems: 'center', width: 30 },
+  tlDot: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  spotCardTitle: { fontSize: 14, fontWeight: '700', color: '#13315c', marginBottom: 4 },
-  connector: { width: 2, height: 14, marginLeft: 15, borderRadius: 1 },
-  connectorVisited: { backgroundColor: '#059669' },
-  connectorPending: { backgroundColor: '#dce6ec' },
+  tlDotText: { fontSize: 12, fontWeight: '800', color: colors.textMuted },
+  tlLine: { flex: 1, width: 2, minHeight: 14, marginVertical: 2, backgroundColor: colors.border, borderRadius: 1 },
+  tlBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: 5, paddingBottom: space.lg, flexWrap: 'wrap' },
+  tlName: { ...type.bodyStrong, fontSize: 14.5, flexShrink: 1 },
+  tlNameDone: { color: colors.textMuted, textDecorationLine: 'line-through' },
 
-  resetBtn: { alignItems: 'center', paddingVertical: 12 },
-  resetBtnText: { fontSize: 13, color: '#94a3b8', textDecorationLine: 'underline' },
+  ratingCard: { borderWidth: 1, borderColor: colors.warningBorder },
+  ratingHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  ratingTitle: { ...type.headline, fontSize: 15 },
+  ratingSub: { ...type.caption, marginTop: 3 },
+  ratingDismiss: { ...type.caption, fontWeight: '700' },
+  starsRow: { flexDirection: 'row', justifyContent: 'center', gap: space.md, marginTop: space.md },
+  star: { fontSize: 34, color: colors.borderStrong },
 
-  bottomSpacer: { height: 120 },
+  doneCard: { alignItems: 'center', backgroundColor: colors.successSoft, borderWidth: 1, borderColor: colors.successBorder, paddingVertical: space.xxl },
+  doneEmoji: { fontSize: 44, marginBottom: space.sm },
+  doneTitle: { ...type.title, fontSize: 24, color: colors.success },
+  doneText: { ...type.body, textAlign: 'center', marginTop: 6 },
+  doneNote: { ...type.caption, marginTop: space.sm },
+  doneBtn: { marginTop: space.lg, alignSelf: 'stretch' },
 
-  bottomBar: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: '#fff', paddingHorizontal: 16,
-    paddingTop: 12, paddingBottom: 16,
-    borderTopWidth: 1, borderTopColor: '#e8f0ec',
-    shadowColor: '#000', shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.06, shadowRadius: 8, elevation: 8, gap: 8,
-  },
-  gpsBtn: { borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
-  gpsBtnLabel: {
-    color: 'rgba(255,255,255,0.8)', fontSize: 11,
-    fontWeight: '600', letterSpacing: 0.5, marginBottom: 2,
-  },
-  gpsBtnSpot: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  manualBtn: {
-    borderRadius: 10, paddingVertical: 10, alignItems: 'center',
-    backgroundColor: '#f1f5f9', borderWidth: 1, borderColor: '#e2e8f0',
-  },
-  manualBtnText: { fontSize: 13, color: '#64748b', fontWeight: '600' },
-  autoBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', paddingHorizontal: 18, paddingVertical: 14, borderTopWidth: 1, borderTopColor: '#dce6ec' },
+  demoEntry: { alignItems: 'center', paddingVertical: space.md },
+  demoEntryText: { ...type.caption, fontSize: 13 },
+  demoEntryStrong: { color: colors.brand, fontWeight: '800' },
+  resetBtn: { alignItems: 'center', paddingVertical: space.sm },
+  resetText: { ...type.caption, textDecorationLine: 'underline' },
+
+  autoBar: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
   liveDot: { width: 10, height: 10, borderRadius: 5 },
-  autoBarText: { flex: 1 },
-  autoBarTitle: { color: '#13315c', fontSize: 13, fontWeight: '800' },
-  autoBarSpot: { color: '#64748b', fontSize: 11, marginTop: 2 },
-  autoBarDistance: { color: '#0f8b6d', fontSize: 13, fontWeight: '800' },
-  ratingPrompt: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#d1e7dd', borderRadius: 12, padding: 16, marginBottom: 12, shadowColor: '#13315c', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 6, elevation: 2 },
-  ratingPromptBody: { flex: 1 },
-  ratingPromptTitle: { fontSize: 14, fontWeight: '800', color: '#13315c' },
-  ratingPromptSub: { fontSize: 11, color: '#0f8b6d', fontWeight: '600', marginTop: 3 },
-  ratingStarsRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
-  ratingStar: { fontSize: 26, color: '#f59e0b' },
-  ratingDismiss: { fontSize: 14, color: '#8a9db0', fontWeight: '700' },
-  checkInNotice: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#dcfce7', borderWidth: 1, borderColor: '#86efac', borderRadius: 8, padding: 14, marginBottom: 12 },
-  checkInNoticeIcon: { color: '#047857', fontSize: 18, fontWeight: '900' },
-  checkInNoticeText: { flex: 1, color: '#065f46', fontSize: 13, fontWeight: '800' },
-  doneBtn: { borderRadius: 14, paddingVertical: 16, alignItems: 'center', backgroundColor: '#059669' },
-  doneBtnText: { color: '#fff', fontSize: 17, fontWeight: '800' },
-
-  notFound: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
-  notFoundText: { fontSize: 16, color: '#5c6b7a' },
-  backLink: { fontSize: 14, color: '#0f8b6d', fontWeight: '600' },
-
-  // ── 체험 모드 ──
-  demoBadge: {
-    backgroundColor: 'rgba(255,255,255,0.25)', borderRadius: 999,
-    paddingHorizontal: 8, paddingVertical: 3,
-  },
-  demoBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.3 },
-  demoEntry: { alignItems: 'center', paddingVertical: 4, marginBottom: 8 },
-  demoEntryText: { fontSize: 12.5, color: '#8a9db0' },
-  demoEntryStrong: { color: '#0f8b6d', fontWeight: '700' },
-  demoCheckInBtn: { borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
-  demoCheckInLabel: {
-    color: 'rgba(255,255,255,0.8)', fontSize: 10,
-    fontWeight: '700', letterSpacing: 0.5, marginBottom: 2,
-  },
-  demoCheckInText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  demoExitBtn: { alignItems: 'center', paddingVertical: 6 },
-  demoExitText: { fontSize: 12, color: '#94a3b8', textDecorationLine: 'underline' },
-
-  // ── 스푸핑 경고 ──
-  spoofNotice: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a',
-    borderRadius: 8, padding: 14, marginBottom: 12,
-  },
-  spoofNoticeIcon: { fontSize: 16 },
-  spoofNoticeText: { flex: 1, color: '#92400e', fontSize: 12.5, fontWeight: '600', lineHeight: 18 },
+  autoTitle: { ...type.bodyStrong, fontSize: 13.5 },
+  autoSub: { ...type.caption, marginTop: 1 },
+  autoDist: { fontSize: 16, fontWeight: '800' },
 });

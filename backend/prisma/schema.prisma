@@ -20,6 +20,7 @@ model User {
   courses      Course[]
   reviews      Review[]
   traces       TraceSession[]
+  views        CourseView[]
 }
 
 model Course {
@@ -35,6 +36,7 @@ model Course {
   spots                 CourseSpot[]
   reviews               Review[]
   traces                TraceSession[]
+  views                 CourseView[]
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
 
@@ -59,7 +61,8 @@ model CourseSpot {
   order         Int
   checkIns      CheckIn[]
 
-  @@index([courseId])
+  // 코스 상세·목록은 항상 courseId로 찾고 order로 정렬한다.
+  @@index([courseId, order])
 }
 
 model Review {
@@ -74,8 +77,8 @@ model Review {
   weight         Float    @default(1)
   createdAt      DateTime @default(now())
 
+  // (courseId, userId) 유니크 인덱스가 courseId 단독 조회도 처리하므로 별도 courseId 인덱스는 두지 않는다.
   @@unique([courseId, userId])
-  @@index([courseId])
   @@index([userId])
 }
 
@@ -91,8 +94,8 @@ model TraceSession {
   updatedAt      DateTime  @updatedAt
   checkIns       CheckIn[]
 
+  // (courseId, userId) 유니크 인덱스가 courseId 단독 조회도 처리하므로 별도 courseId 인덱스는 두지 않는다.
   @@unique([courseId, userId])
-  @@index([courseId])
   @@index([userId])
 }
 
@@ -113,4 +116,16 @@ model CheckIn {
 
   @@unique([traceSessionId, spotId])
   @@index([spotId])
+}
+
+/// 코스 상세를 본 사람 — 동점일 때 정렬 기준(조회자 수). 같은 사람은 몇 번을 봐도 1명.
+model CourseView {
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([courseId, userId])
+  @@index([userId])
 }

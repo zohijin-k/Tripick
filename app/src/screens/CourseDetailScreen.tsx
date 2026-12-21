@@ -1,372 +1,178 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation/types';
-import type { Course, Review } from '../types/course';
+import type { Review } from '../types/course';
 import { DetailHeader } from '../components/detail/DetailHeader';
 import { ScoreCard } from '../components/detail/ScoreCard';
 import { TrustCard } from '../components/detail/TrustCard';
 import { SpotList } from '../components/detail/SpotList';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
+import { Badge, Card, CardTitle, Stars } from '../components/ui/primitives';
+import { BottomBar, Button } from '../components/ui/Button';
 import { calculateTripickScore } from '../utils/score';
 import { calculateTrustScore } from '../utils/trustScore';
-import { getReviewsForCourse, getAverageRating } from '../utils/reviewStorage';
-import mockCourses from '../data/mockCourses';
-import { findCourse } from '../utils/courseStorage';
-
-// ─── Navigation types ─────────────────────────────────────────────────────────
+import { averageFromReviews, getReviewsForCourse } from '../utils/reviewStorage';
+import { useCourse } from '../hooks/useCourse';
+import { recordCourseView } from '../api/backendApi';
+import { accentFor, colors, space, type } from '../theme';
 
 type DetailNavProp = NativeStackNavigationProp<RootStackParamList, 'CourseDetail'>;
 type DetailRouteProp = RouteProp<RootStackParamList, 'CourseDetail'>;
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const THEME_ACCENT: Record<string, string> = {
-  야경: '#0f766e',
-  카페: '#166534',
-  예술: '#047857',
-  로컬: '#15803d',
-  시장: '#0f766e',
-  자연: '#065f46',
-  음식: '#b45309',
-  역사: '#1d4ed8',
-};
-
 function formatDate(iso: string): string {
   const d = new Date(iso);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}.${m}.${day}`;
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function StarDisplay({ rating }: { rating: number }) {
-  const filled = Math.round(rating);
+function ReviewsCard({ reviews, avgRating }: { reviews: Review[]; avgRating: number | null }) {
+  if (reviews.length === 0) {
+    return (
+      <Card>
+        <CardTitle>리뷰</CardTitle>
+        <Text style={styles.emptyText}>아직 리뷰가 없어요. 코스를 완주하고 첫 리뷰를 남겨 보세요.</Text>
+      </Card>
+    );
+  }
   return (
-    <Text style={rvStyles.stars}>
-      {'★'.repeat(filled)}{'☆'.repeat(5 - filled)}
-    </Text>
-  );
-}
-
-// ─── ReviewsCard ─────────────────────────────────────────────────────────────
-
-function ReviewsCard({
-  reviews,
-  avgRating,
-}: {
-  reviews: Review[];
-  avgRating: number | null;
-}) {
-  if (reviews.length === 0) return null;
-
-  return (
-    <View style={rvStyles.card}>
-      <View style={rvStyles.header}>
-        <Text style={rvStyles.title}>리뷰</Text>
-        <View style={rvStyles.countBadge}>
-          <Text style={rvStyles.countText}>{reviews.length}개</Text>
-        </View>
-        {avgRating !== null && (
-          <View style={rvStyles.avgBadge}>
-            <Text style={rvStyles.avgText}>★ {avgRating.toFixed(1)}</Text>
-          </View>
-        )}
-      </View>
-
+    <Card>
+      <CardTitle right={avgRating !== null ? <Badge label={`★ ${avgRating.toFixed(1)} · ${reviews.length}개`} tone="warning" /> : null}>
+        리뷰
+      </CardTitle>
       {reviews.map((review, i) => (
-        <React.Fragment key={review.id}>
-          {i > 0 && <View style={rvStyles.divider} />}
-          <View style={rvStyles.item}>
-            <View style={rvStyles.itemHeader}>
-              <StarDisplay rating={review.rating} />
-              <Text style={rvStyles.date}>{formatDate(review.createdAt)}</Text>
-            </View>
-            {review.comment.length > 0 && (
-              <Text style={rvStyles.comment}>{review.comment}</Text>
-            )}
+        <View key={review.id} style={[styles.review, i > 0 && styles.reviewDivider]}>
+          <View style={styles.reviewHeader}>
+            <Stars rating={review.rating} />
+            <Text style={styles.reviewDate}>{formatDate(review.createdAt)}</Text>
           </View>
-        </React.Fragment>
+          <View style={styles.reviewMetaRow}>
+            {review.authorName ? <Text style={styles.reviewAuthor}>{review.authorName}</Text> : null}
+            {review.completionRate != null && review.completionRate >= 100 && <Badge label="GPS 완주 인증" tone="success" />}
+          </View>
+          {review.comment.length > 0 && <Text style={styles.reviewText}>{review.comment}</Text>}
+        </View>
       ))}
-    </View>
+    </Card>
   );
 }
-
-const rvStyles = StyleSheet.create({
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 12,
-    shadowColor: '#13315c',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
-    elevation: 3,
-    borderLeftWidth: 4,
-    borderLeftColor: '#f59e0b',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#13315c',
-  },
-  countBadge: {
-    backgroundColor: '#fef9c3',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  countText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#92400e',
-  },
-  avgBadge: {
-    backgroundColor: '#f59e0b',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    marginLeft: 'auto',
-  },
-  avgText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#ffffff',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#f1f5f9',
-    marginVertical: 10,
-  },
-  item: {},
-  itemHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  stars: {
-    fontSize: 16,
-    color: '#f59e0b',
-    letterSpacing: 2,
-  },
-  date: {
-    fontSize: 11,
-    color: '#8a9db0',
-  },
-  comment: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 20,
-  },
-});
-
-// ─── CourseDetailScreen ───────────────────────────────────────────────────────
 
 export function CourseDetailScreen() {
   const navigation = useNavigation<DetailNavProp>();
-  const route = useRoute<DetailRouteProp>();
-  const { courseId } = route.params;
+  const { courseId } = useRoute<DetailRouteProp>().params;
+  const { course, status } = useCourse(courseId);
 
-  // ── Course state: sync init from mockCourses, async fallback for user courses ─
-  const [course, setCourse] = useState<Course | null>(
-    () => mockCourses.find((c) => c.id === courseId) ?? null,
-  );
-  const [courseLoaded, setCourseLoaded] = useState<boolean>(
-    () => mockCourses.some((c) => c.id === courseId),
-  );
-
-  useEffect(() => {
-    if (courseLoaded) return;
-    let active = true;
-    findCourse(courseId).then((found) => {
-      if (active) { setCourse(found); setCourseLoaded(true); }
-    });
-    return () => { active = false; };
-  }, [courseId, courseLoaded]);
-
-  // ── Review state (all hooks before early return) ───────────────────────────
   const [reviews, setReviews] = useState<Review[]>([]);
-  const [avgRating, setAvgRating] = useState<number | null>(null);
 
-  // Reload reviews every time screen gains focus (e.g. after completing Trace)
+  // 조회자 수 집계 (같은 사람은 서버가 한 번만 센다) — 화면이 열릴 때 한 번
+  useEffect(() => {
+    void recordCourseView(courseId);
+  }, [courseId]);
+
+  // 수행을 마치고 돌아오면 리뷰도 새로 고친다 (코스 지표는 useCourse가 갱신)
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      (async () => {
-        try {
-          const [reviewList, rating] = await Promise.all([
-            getReviewsForCourse(courseId),
-            getAverageRating(courseId),
-          ]);
-          if (active) {
-            setReviews(reviewList);
-            setAvgRating(rating);
-          }
-        } catch {
-          // silently ignore — reviews section simply stays empty
-        }
-      })();
+      getReviewsForCourse(courseId)
+        .then((list) => { if (active) setReviews(list); })
+        .catch(() => {});
       return () => { active = false; };
     }, [courseId]),
   );
 
-  // ── Not-found guard (after all hooks) ─────────────────────────────────────
-  if (!courseLoaded) {
+  if (status === 'loading' || !course) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundText}>코스 불러오는 중…</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-  if (!course) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundText}>코스를 찾을 수 없습니다.</Text>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Text style={styles.notFoundBack}>← 돌아가기</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <View style={styles.center}>
+        {status === 'missing' ? (
+          <>
+            <Text style={styles.centerText}>코스를 찾을 수 없어요.</Text>
+            <Button title="돌아가기" variant="ghost" onPress={() => navigation.goBack()} />
+          </>
+        ) : (
+          <ActivityIndicator color={colors.brand} />
+        )}
+      </View>
     );
   }
 
-  // ── Score calculation (use stored avgRating when available) ───────────────
-  const accent = THEME_ACCENT[course.theme] ?? '#0f8b6d';
-  const effectiveRating = avgRating ?? course.averageRating;
-  const tripickScore = calculateTripickScore({
-    ...course,
-    averageRating: effectiveRating,
-  });
+  const accent = accentFor(course.theme);
+  const avgRating = averageFromReviews(reviews);
+  // 서버가 계산한 평균이 기준. 서버 연결이 없을 때만 기기에 저장된 리뷰 평균을 쓴다.
+  const effectiveRating = course.averageRating > 0 ? course.averageRating : avgRating ?? 0;
+  const tripickScore = calculateTripickScore({ ...course, averageRating: effectiveRating });
   const trustScore = calculateTrustScore(course, reviews);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+    <View style={styles.root}>
+      <ScrollView style={styles.flex} showsVerticalScrollIndicator={false}>
         <DetailHeader course={course} onBack={() => navigation.goBack()} />
 
         <View style={styles.body}>
-          {/* 수행 데이터가 쌓인 코스만 점수 카드 노출 */}
-          {course.performers > 0 && (
-            <ScoreCard result={tripickScore} hasBehaviorData />
+          {course.performers > 0 ? (
+            <ScoreCard result={tripickScore} completionRate={course.completionRate} />
+          ) : (
+            <Card style={styles.firstCard}>
+              <Text style={styles.firstTitle}>🚩 아직 아무도 걷지 않은 코스</Text>
+              <Text style={styles.firstText}>
+                첫 수행자가 되어 보세요. GPS로 검증된 수행 기록이 쌓이면 TRIPICK 점수가 계산됩니다.
+              </Text>
+            </Card>
           )}
           <TrustCard result={trustScore} />
 
           {course.recommendationReasons && course.recommendationReasons.length > 0 && (
-            <View style={styles.reasonsCard}>
-              <Text style={styles.reasonsTitle}>추천 이유</Text>
-              {course.recommendationReasons.map((reason, i) => (
-                <View key={i} style={styles.reasonRow}>
-                  <Text style={[styles.reasonDot, { color: accent }]}>•</Text>
+            <Card>
+              <CardTitle>추천 이유</CardTitle>
+              {course.recommendationReasons.map((reason) => (
+                <View key={reason} style={styles.reasonRow}>
+                  <View style={[styles.reasonDot, { backgroundColor: accent }]} />
                   <Text style={styles.reasonText}>{reason}</Text>
                 </View>
               ))}
-            </View>
+            </Card>
           )}
 
           <CourseMapPreview spots={course.spots} height={232} />
           <SpotList spots={course.spots} accentColor={accent} />
-
-          {/* Reviews loaded from AsyncStorage */}
           <ReviewsCard reviews={reviews} avgRating={avgRating} />
         </View>
-
-        <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      {/* Fixed start button */}
-      <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={[styles.startButton, { backgroundColor: accent }]}
+      <BottomBar>
+        <Button
+          title="코스 시작하기"
+          subtitle={`${course.spotCount}개 장소 · ${course.distance} · 50m 이내 자동 체크인`}
+          color={accent}
           onPress={() => navigation.navigate('Trace', { courseId: course.id })}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.startButtonText}>코스 시작하기</Text>
-          <Text style={styles.startButtonSub}>
-            {course.spotCount}개 장소 · {course.distance}
-            {avgRating !== null ? `  ·  ★ ${avgRating.toFixed(1)}` : ''}
-          </Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        />
+      </BottomBar>
+    </View>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f3f6f8' },
-  scroll: { flex: 1 },
-  content: { paddingBottom: 0 },
-  body: { padding: 16 },
+  root: { flex: 1, backgroundColor: colors.bg },
+  flex: { flex: 1 },
+  body: { padding: space.lg, paddingBottom: space.xl },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, backgroundColor: colors.bg },
+  centerText: { ...type.body },
 
-  reasonsCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 12,
-    shadowColor: '#13315c',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
-    elevation: 3,
-    borderLeftWidth: 4,
-    borderLeftColor: '#f59e0b',
-  },
-  reasonsTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#92400e',
-    marginBottom: 12,
-    letterSpacing: 0.3,
-  },
-  reasonRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  reasonDot: { fontSize: 14, lineHeight: 20 },
-  reasonText: { flex: 1, fontSize: 13, color: '#334155', lineHeight: 20 },
+  firstCard: { backgroundColor: colors.brandSoft, borderWidth: 1, borderColor: colors.brandBorder },
+  firstTitle: { ...type.headline, fontSize: 15, color: colors.brand },
+  firstText: { ...type.body, fontSize: 13, lineHeight: 20, marginTop: 6 },
 
-  bottomSpacer: { height: 100 },
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0, left: 0, right: 0,
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#e8f0ec',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  startButton: { borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
-  startButtonText: { color: '#ffffff', fontSize: 17, fontWeight: '800', letterSpacing: 0.3 },
-  startButtonSub: { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 2 },
+  reasonRow: { flexDirection: 'row', gap: space.sm, marginBottom: 6 },
+  reasonDot: { width: 5, height: 5, borderRadius: 3, marginTop: 8 },
+  reasonText: { ...type.body, fontSize: 13, lineHeight: 20, flex: 1 },
 
-  notFound: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
-  notFoundText: { fontSize: 16, color: '#5c6b7a' },
-  notFoundBack: { fontSize: 14, color: '#0f8b6d', fontWeight: '600' },
+  emptyText: { ...type.caption, lineHeight: 18 },
+  review: { paddingVertical: space.md },
+  reviewDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  reviewDate: { ...type.caption, fontSize: 11 },
+  reviewMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 4 },
+  reviewAuthor: { ...type.micro, color: colors.textSecondary },
+  reviewText: { ...type.body, fontSize: 13.5, marginTop: 6, color: colors.text },
 });

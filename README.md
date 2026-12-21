@@ -10,7 +10,7 @@ TRIPICK은 코스를 걸은 사람의 GPS 체크인과 별점 리뷰를 함께 �
 
 | 채널 | 링크 |
 |---|---|
-| 웹 | https://tripick.vercel.app |
+| 웹 | https://tripick-retour.vercel.app |
 | API (공개 베타) | https://tripick-api.onrender.com/api |
 | Swagger 문서 | https://tripick-api.onrender.com/api-docs |
 | 안드로이드 앱 | https://onesto.re/0001008195 (원스토어) |
@@ -46,6 +46,8 @@ TRIPICK은 코스를 걸은 사람의 GPS 체크인과 별점 리뷰를 함께 �
 - GPS 체크인이 2건 이상인 숨은 지점마다 10%를 가산하며 발굴 가산율은 최대 20%입니다.
 - 예를 들어 기본 점수가 70점이고 핵심권 밖에 검증된 숨은 지점이 한 곳이라면 70 × 1.3 = 91점입니다.
 - [앱의 검증 랭킹 조건](app/src/utils/courseMetrics.ts)은 점수 계산과 별개입니다. 조건을 만족하는 코스가 없으면 홈은 전체 코스에서 최대 5개를 보여 줍니다.
+
+점수가 같으면(100점 상한 동점 포함) **수행자 수 → 조회자 수** 순으로 정렬합니다. 조회자는 코스 상세를 본 고유 사용자 수로, 같은 사람은 몇 번을 봐도 1명이고 코스 제작자 본인은 세지 않습니다.
 
 ## 아키텍처
 
@@ -105,6 +107,16 @@ npm run dev   # http://localhost:5173
 ```
 
 웹에서 관광지를 조회하려면 `web/.env`의 `VITE_API_BASE_URL`에 `/api`까지 포함한 백엔드 주소를 입력하세요. 비워 두면 내장 데이터를 사용합니다. TourAPI 키는 서버 환경변수에만 설정합니다.
+
+## 테스트 · 품질 검사
+
+모든 검사는 GitHub Actions(`.github/workflows/ci.yml`)에서 push·PR마다 실행됩니다.
+
+| 패키지 | 명령 | 내용 |
+|---|---|---|
+| app | `npx tsc --noEmit` · `npm test` | 타입 검사, 점수식·거리·경로 계획·지도 투영 단위 테스트 |
+| web | `npm run lint` · `npm test` · `npm run build` | ESLint(react-hooks·jsx-a11y), Vitest 단위·렌더 테스트 |
+| backend | `npm run test:unit` · `npm test` | 순수 단위 테스트 / 실제 PostgreSQL 대상 API 통합 테스트 (`TEST_DATABASE_URL` 필요) |
 
 ## 패키지별 문서
 

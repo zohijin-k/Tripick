@@ -13,6 +13,13 @@ import { GetJeonjuSpotsQueryDto } from './dto/get-jeonju-spots-query.dto';
 import type { TourApiRawItem, TourApiResponse, TourSpot } from './interfaces/tour-spot.interface';
 import type { JeonjuFestival, TourApiFestivalRawItem } from './interfaces/festival.interface';
 import { normalizeTourSpot } from './mappers/tour-spot.mapper';
+import { TtlCache } from '../common/cache/ttl-cache';
+
+const HOUR_MS = 60 * 60 * 1000;
+/** 관광지 목록은 자주 바뀌지 않으므로 6시간, 축제는 1시간 캐시한다. */
+const SPOTS_CACHE_TTL_MS = 6 * HOUR_MS;
+const FESTIVALS_CACHE_TTL_MS = HOUR_MS;
+const FESTIVALS_CACHE_KEY = 'festivals:jeonju';
 
 export interface JeonjuSpotsResult {
   source: 'tourapi';
@@ -41,9 +48,44 @@ export function formatYyyymmdd(date: Date): string {
   return KST_DATE.format(date).replace(/-/g, '');
 }
 
+/** 축제 원본을 오늘(YYYYMMDD) 기준으로 거르고 정렬한다: 끝나지 않은 전주 행사, 진행 중 우선·시작일 순, 최대 10개 */
+export function toJeonjuFestivals(items: TourApiFestivalRawItem[], today: string): JeonjuFestival[] {
+  return items
+    .filter((item) => item?.contentid && item.title && item.eventenddate && item.eventenddate >= today)
+    .filter((item) => (item.addr1 ?? '').includes('전주') || (item.title ?? '').includes('전주'))
+    .map((item) => {
+      const lat = parseFloat(item.mapy ?? '');
+      const lng = parseFloat(item.mapx ?? '');
+      const startDate = item.eventstartdate ?? '';
+      const endDate = item.eventenddate ?? '';
+      return {
+        id: String(item.contentid),
+        title: item.title!.trim(),
+        startDate,
+        endDate,
+        address: item.addr1?.trim() ?? '',
+        imageUrl: item.firstimage || item.firstimage2 || null,
+        lat: Number.isNaN(lat) ? null : lat,
+        lng: Number.isNaN(lng) ? null : lng,
+        isOngoing: startDate <= today && today <= endDate,
+      };
+    })
+    .sort((a, b) => {
+      // 진행 중 우선, 그다음 시작일 순
+      if (a.isOngoing !== b.isOngoing) return a.isOngoing ? -1 : 1;
+      return a.startDate.localeCompare(b.startDate);
+    })
+    .slice(0, 10);
+}
+
 @Injectable()
 export class TourService {
   private readonly logger = new Logger(TourService.name);
+  // 만료된 값도 남겨 두었다가 TourAPI가 실패하면 마지막 정상 응답을 대신 내려준다.
+  private readonly spotsCache = new TtlCache<JeonjuSpotsResult>(SPOTS_CACHE_TTL_MS, 200);
+  private readonly festivalsCache = new TtlCache<TourApiFestivalRawItem[]>(FESTIVALS_CACHE_TTL_MS, 4);
+  /** 같은 키의 동시 요청은 TourAPI를 한 번만 호출한다. */
+  private readonly inflight = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly httpService: HttpService,
@@ -51,16 +93,44 @@ export class TourService {
   ) {}
 
   async getJeonjuSpots(query: GetJeonjuSpotsQueryDto): Promise<JeonjuSpotsResult> {
+    const contentTypeIds = query.contentTypes?.length ? query.contentTypes : DEFAULT_CONTENT_TYPE_IDS;
+    const page = query.page ?? DEFAULT_PAGE;
+    const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
+    const key = `spots:${contentTypeIds.join(',')}:${page}:${pageSize}`;
+
+    const cached = this.spotsCache.get(key);
+    if (cached) return cached;
+
+    return this.dedupe(key, async () => {
+      let loaded: { result: JeonjuSpotsResult; complete: boolean };
+      try {
+        loaded = await this.loadJeonjuSpots(contentTypeIds, page, pageSize);
+      } catch (error) {
+        const stale = this.spotsCache.getStale(key);
+        if (stale && error instanceof TourApiUnavailableError) {
+          this.logger.warn(`TourAPI 관광지 조회 실패 → 캐시된 이전 응답 사용 (${key})`);
+          return stale;
+        }
+        throw error;
+      }
+      if (loaded.complete) {
+        this.spotsCache.set(key, loaded.result);
+        return loaded.result;
+      }
+      // 일부 타입만 실패했다면 이전의 온전한 응답이 더 낫다. 없으면 부분 결과를 캐시 없이 내려준다.
+      return this.spotsCache.getStale(key) ?? loaded.result;
+    });
+  }
+
+  private async loadJeonjuSpots(
+    contentTypeIds: string[],
+    page: number,
+    pageSize: number,
+  ): Promise<{ result: JeonjuSpotsResult; complete: boolean }> {
     const apiKey = this.configService.get<string>('tourApi.key');
     if (!apiKey) {
       throw new TourApiUnavailableError('TOUR_API_KEY가 설정되지 않았습니다.');
     }
-
-    const contentTypeIds = query.contentTypes
-      ? query.contentTypes.split(',').map((v) => v.trim()).filter(Boolean)
-      : DEFAULT_CONTENT_TYPE_IDS;
-    const page = query.page ?? DEFAULT_PAGE;
-    const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
 
     const results = await Promise.allSettled(
       contentTypeIds.map((contentTypeId) => this.fetchAreaList(apiKey, contentTypeId, page, pageSize)),
@@ -87,7 +157,10 @@ export class TourService {
       if (spot) spots.push(spot);
     }
 
-    return { source: 'tourapi', count: spots.length, spots };
+    return {
+      result: { source: 'tourapi', count: spots.length, spots },
+      complete: fulfilled.length === results.length,
+    };
   }
 
   /**
@@ -95,13 +168,43 @@ export class TourService {
    * 최근 60일 내 시작한 행사까지 조회한 뒤, 아직 끝나지 않은 것만 남긴다.
    */
   async getJeonjuFestivals(): Promise<JeonjuFestivalsResult> {
+    const items = await this.getFestivalItems();
+    const today = formatYyyymmdd(new Date());
+    // 날짜 필터는 캐시 이후에 적용해, 캐시가 하루를 넘겨도 진행 여부가 오늘 기준으로 계산되게 한다.
+    const festivals = toJeonjuFestivals(items, today);
+    return { source: 'tourapi', count: festivals.length, festivals };
+  }
+
+  private async getFestivalItems(): Promise<TourApiFestivalRawItem[]> {
+    const cached = this.festivalsCache.get(FESTIVALS_CACHE_KEY);
+    if (cached) return cached;
+    return this.dedupe(FESTIVALS_CACHE_KEY, async () => {
+      try {
+        const items = await this.fetchFestivalItems();
+        this.festivalsCache.set(FESTIVALS_CACHE_KEY, items);
+        return items;
+      } catch (error) {
+        const stale = this.festivalsCache.getStale(FESTIVALS_CACHE_KEY);
+        if (stale && error instanceof TourApiUnavailableError) {
+          this.logger.warn('TourAPI 축제 조회 실패 → 캐시된 이전 응답 사용');
+          return stale;
+        }
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * 전주에서 진행 중이거나 예정인 축제·행사 원본 조회 (TourAPI searchFestival2).
+   * 최근 180일 내 시작한 행사까지 조회한다.
+   */
+  private async fetchFestivalItems(): Promise<TourApiFestivalRawItem[]> {
     const apiKey = this.configService.get<string>('tourApi.key');
     if (!apiKey) {
       throw new TourApiUnavailableError('TOUR_API_KEY가 설정되지 않았습니다.');
     }
 
     const baseUrl = this.configService.get<string>('tourApi.baseUrl');
-    const today = formatYyyymmdd(new Date());
     // 장기 진행 행사도 포함되도록 6개월 전 시작 행사까지 조회
     const from = formatYyyymmdd(new Date(Date.now() - 180 * 24 * 60 * 60 * 1000));
 
@@ -134,36 +237,15 @@ export class TourService {
     }
 
     const rawItems = response.data?.response?.body?.items?.item;
-    const items: TourApiFestivalRawItem[] = !rawItems ? [] : Array.isArray(rawItems) ? [rawItems].flat() : [rawItems];
+    return !rawItems ? [] : Array.isArray(rawItems) ? rawItems : [rawItems];
+  }
 
-    const festivals: JeonjuFestival[] = items
-      .filter((item) => item?.contentid && item.title && item.eventenddate && item.eventenddate >= today)
-      .filter((item) => (item.addr1 ?? '').includes('전주') || (item.title ?? '').includes('전주'))
-      .map((item) => {
-        const lat = parseFloat(item.mapy ?? '');
-        const lng = parseFloat(item.mapx ?? '');
-        const startDate = item.eventstartdate ?? '';
-        const endDate = item.eventenddate ?? '';
-        return {
-          id: String(item.contentid),
-          title: item.title!.trim(),
-          startDate,
-          endDate,
-          address: item.addr1?.trim() ?? '',
-          imageUrl: item.firstimage || item.firstimage2 || null,
-          lat: Number.isNaN(lat) ? null : lat,
-          lng: Number.isNaN(lng) ? null : lng,
-          isOngoing: startDate <= today && today <= endDate,
-        };
-      })
-      .sort((a, b) => {
-        // 진행 중 우선, 그다음 시작일 순
-        if (a.isOngoing !== b.isOngoing) return a.isOngoing ? -1 : 1;
-        return a.startDate.localeCompare(b.startDate);
-      })
-      .slice(0, 10);
-
-    return { source: 'tourapi', count: festivals.length, festivals };
+  private dedupe<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const existing = this.inflight.get(key) as Promise<T> | undefined;
+    if (existing) return existing;
+    const promise = load().finally(() => this.inflight.delete(key));
+    this.inflight.set(key, promise);
+    return promise;
   }
 
   private async fetchAreaList(

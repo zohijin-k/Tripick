@@ -1,78 +1,70 @@
-import { ArrowLeft, Check, Loader2, MapPin, RefreshCw, Save, Sparkles } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Check, Clock, Loader2, MapPin, RefreshCw, Route, Save, Sparkles } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import MapWrapper from '../components/MapWrapper';
 import { useJeonjuSpots } from '../hooks/useJeonjuSpots';
+import { buildUserCourse } from '../utils/courseBuilder';
 import { saveUserCourse } from '../utils/courseStorage';
-import { calculateDistanceMeters } from '../utils/geo';
 import { generateRecommendationReasons } from '../utils/recommendation';
+import { formatDuration, formatKm, planRoute } from '../utils/routePlanner';
+import { spotSubtitle } from '../utils/spotInfo';
 
 const STYLE_OPTIONS = ['감성', '역사', '야경', '먹거리', '자연', '로컬'];
-const DURATION_OPTIONS = ['짧은 코스', '반나절', '하루'];
 const TRANSPORT_OPTIONS = ['도보', '대중교통', '자전거'];
 
-const STYLE_CATEGORIES = {
-  감성: ['카페', '예술', '로컬'],
-  역사: ['역사', '문화시설'],
-  야경: ['야경', '시장', '자연'],
-  먹거리: ['음식', '시장'],
-  자연: ['자연', '산책'],
-  로컬: ['로컬', '시장', '예술'],
+// 앱 SmartCourseScreen과 동일한 취향 → 관광지 카테고리 매핑
+const STYLE_THEMES = {
+  감성: ['카페', '예술'],
+  역사: ['로컬', '역사'],
+  야경: ['야경'],
+  먹거리: ['시장', '음식'],
+  자연: ['자연'],
+  로컬: ['로컬'],
 };
 
-const DURATION_SPOT_COUNT = {
-  '짧은 코스': 3,
-  반나절: 5,
-  하루: 7,
+const DURATION_INFO = {
+  '짧은 코스': { count: 3, hint: '3곳 · 1~2시간' },
+  반나절: { count: 5, hint: '5곳 · 3~4시간' },
+  하루: { count: 7, hint: '7곳 · 종일' },
 };
 
-const STYLE_COLORS = {
-  감성: ['#7c3aed', '#db2777'],
-  역사: ['#1d4ed8', '#0f5b3a'],
-  야경: ['#0f766e', '#172554'],
-  먹거리: ['#b45309', '#7c2d12'],
-  자연: ['#065f46', '#1e3a8a'],
-  로컬: ['#15803d', '#1e40af'],
+const TITLE_POOL = {
+  감성: ['감성 충전 전주 산책', '오늘의 전주, 감성 코스'],
+  역사: ['전주 시간여행 코스', '골목마다 역사, 전주 걷기'],
+  야경: ['불 켜진 전주의 밤', '전주 야경 한 바퀴'],
+  먹거리: ['전주 미식 로드', '한 입씩, 전주 맛 코스'],
+  자연: ['초록 전주 숨 고르기', '전주 자연 산책 코스'],
+  로컬: ['로컬처럼 걷는 전주', '동네 사람의 전주 코스'],
 };
 
-function buildCourseImage(title, style) {
-  const [accent, sub] = STYLE_COLORS[style] ?? ['#13315c', '#0f8b6d'];
-  const label = title.length > 12 ? title.slice(0, 12) + '…' : title;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-      <defs>
-        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="${accent}" />
-          <stop offset="100%" stop-color="${sub}" />
-        </linearGradient>
-      </defs>
-      <rect width="1200" height="800" fill="url(#bg)" />
-      <circle cx="980" cy="180" r="140" fill="rgba(255,255,255,0.18)" />
-      <circle cx="210" cy="620" r="180" fill="rgba(255,255,255,0.12)" />
-      <text x="70" y="150" font-size="42" font-family="Arial, sans-serif" fill="white" opacity="0.88">SMART TRIPICK</text>
-      <text x="70" y="320" font-size="80" font-weight="700" font-family="Arial, sans-serif" fill="white">${label}</text>
-      <text x="70" y="405" font-size="34" font-family="Arial, sans-serif" fill="white" opacity="0.9">Auto-Generated Course</text>
-      <rect x="70" y="470" width="420" height="10" rx="5" fill="rgba(255,255,255,0.28)" />
-    </svg>
-  `)}`;
+function OptionGroup({ label, options, value, onChange, hints }) {
+  const labelId = useId();
+  return (
+    <div className="form-group">
+      <p className="form-label" id={labelId}>
+        {label}
+      </p>
+      <div className="chip-group" role="group" aria-labelledby={labelId}>
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="chip"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+          >
+            {option}
+            {hints?.[option] && <span className="chip__hint">{hints[option]}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-function computeDistance(spots) {
-  if (spots.length < 2) return '0km';
-  let total = 0;
-  for (let i = 1; i < spots.length; i++) {
-    total += calculateDistanceMeters(spots[i - 1], spots[i]);
-  }
-  return `${(total / 1000).toFixed(1)}km`;
-}
-
-function shuffleArray(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+const DURATION_HINTS = Object.fromEntries(
+  Object.entries(DURATION_INFO).map(([key, info]) => [key, info.hint]),
+);
 
 function SmartCoursePage() {
   const navigate = useNavigate();
@@ -80,215 +72,217 @@ function SmartCoursePage() {
   const [style, setStyle] = useState('');
   const [duration, setDuration] = useState('');
   const [transport, setTransport] = useState('');
-  const [generatedCourse, setGeneratedCourse] = useState(null);
-  const [saved, setSaved] = useState(false);
+  const [result, setResult] = useState(null); // { course, plan }
+  const [savedId, setSavedId] = useState(null);
+  const [error, setError] = useState('');
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1_000_000));
 
   const canGenerate = style !== '' && duration !== '' && transport !== '' && !loading;
 
-  const handleGenerate = () => {
+  const generate = (nextSeed) => {
     if (!canGenerate) return;
-
-    const targetCount = DURATION_SPOT_COUNT[duration];
-    const categories = STYLE_CATEGORIES[style] ?? [];
-
-    const filtered = shuffleArray(spots.filter((s) => categories.includes(s.category)));
-    const remaining = shuffleArray(spots.filter((s) => !categories.includes(s.category)));
-
-    const selected = [...filtered, ...remaining].slice(0, targetCount);
-
-    const now = Date.now();
-    const title = `${style} ${duration} 전주 코스`;
-    const firstImageUrl = selected[0]?.imageUrl ?? '';
-    const recommendationReasons = generateRecommendationReasons(selected, {
-      style,
-      duration,
+    setError('');
+    const plan = planRoute(spots, {
+      targetCount: DURATION_INFO[duration].count,
+      themes: STYLE_THEMES[style],
       transport,
+      seed: nextSeed,
     });
-
-    setGeneratedCourse({
-      id: `smart-${now}`,
+    if (!plan || plan.spots.length < 2) {
+      setError('코스를 만들 관광지가 부족해요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    const pool = TITLE_POOL[style];
+    const title = pool[nextSeed % pool.length];
+    const recommendationReasons = generateRecommendationReasons(
+      plan.spots,
+      { style, duration, transport },
+      plan,
+    );
+    const course = buildUserCourse({
+      idPrefix: 'smart',
       title,
-      area: '전주',
       theme: style,
-      distance: computeDistance(selected),
-      spotCount: selected.length,
-      completionRate: 0,
-      averageRating: 0,
-      performers: 0,
-      imageUrl: firstImageUrl || buildCourseImage(title, style),
-      spots: selected.map((s, i) => ({
-        id: `sc-${now}-${i}`,
-        name: s.name,
-        lat: s.lat,
-        lng: s.lng,
-        visited: false,
-      })),
-      isUserCreated: true,
-      transport,
-      recommendationReasons,
+      spots: plan.spots,
+      imageUrl: plan.spots.find((s) => s.imageUrl)?.imageUrl,
+      extra: { transport, recommendationReasons, distance: formatKm(plan.distanceMeters) },
     });
-    setSaved(false);
+    setResult({ course, plan });
+    setSavedId(null);
+  };
+
+  const handleGenerate = () => generate(seed);
+
+  const handleRegenerate = () => {
+    const next = seed + 1;
+    setSeed(next);
+    generate(next);
   };
 
   const handleSave = () => {
-    if (!generatedCourse || saved) return;
-    saveUserCourse(generatedCourse);
-    setSaved(true);
+    if (!result || savedId) return;
+    if (!saveUserCourse(result.course)) {
+      setError('브라우저 저장 공간에 코스를 저장하지 못했어요. 비공개 모드인지 확인해 주세요.');
+      return;
+    }
+    setSavedId(result.course.id);
   };
 
+  const course = result?.course;
+
   return (
-    <div className="page page--smart">
-      <div className="create-nav">
-        <button className="icon-button" onClick={() => navigate(-1)} aria-label="뒤로">
-          <ArrowLeft size={20} />
+    <div className="page page--form">
+      <header className="page-nav">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => (course ? setResult(null) : navigate(-1))}
+          aria-label={course ? '조건 다시 고르기' : '뒤로 가기'}
+        >
+          <ArrowLeft size={20} aria-hidden="true" />
         </button>
         <div>
-          <p className="eyebrow" style={{ margin: 0 }}>Smart Builder</p>
-          <h1 className="create-nav__title">자동 코스 생성</h1>
+          <p className="eyebrow">Smart Builder</p>
+          <h1 className="page-nav__title">자동 코스 생성</h1>
         </div>
-      </div>
+      </header>
 
-      {!generatedCourse ? (
-        <div className="smart-form">
-          {!loading && (
-            <p className="smart-source-hint">
-              {source === 'api'
-                ? `TourAPI 데이터 기반 · ${spots.length}개 관광지`
-                : '오프라인 데이터 기반'}
+      {!course ? (
+        <div className="form">
+          <p className="helper-text helper-text--flush">
+            {loading
+              ? '관광지 데이터를 불러오는 중…'
+              : source === 'api'
+                ? `한국관광공사 TourAPI 기반 · ${spots.length}개 관광지`
+                : '내장 관광지 데이터 기반'}
+          </p>
+
+          <OptionGroup label="여행 스타일" options={STYLE_OPTIONS} value={style} onChange={setStyle} />
+          <OptionGroup
+            label="소요 시간"
+            options={Object.keys(DURATION_INFO)}
+            value={duration}
+            onChange={setDuration}
+            hints={DURATION_HINTS}
+          />
+          <OptionGroup label="이동 방식" options={TRANSPORT_OPTIONS} value={transport} onChange={setTransport} />
+
+          {error && (
+            <p className="notice notice--error" role="alert">
+              {error}
             </p>
           )}
 
-          <div className="form-group">
-            <p className="form-label">여행 스타일</p>
-            <div className="theme-picker">
-              {STYLE_OPTIONS.map((s) => (
-                <button
-                  key={s}
-                  className={`theme-btn${style === s ? ' theme-btn--active' : ''}`}
-                  onClick={() => setStyle(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <p className="form-label">소요 시간</p>
-            <div className="theme-picker">
-              {DURATION_OPTIONS.map((d) => (
-                <button
-                  key={d}
-                  className={`theme-btn${duration === d ? ' theme-btn--active' : ''}`}
-                  onClick={() => setDuration(d)}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <p className="form-label">이동 방식</p>
-            <div className="theme-picker">
-              {TRANSPORT_OPTIONS.map((t) => (
-                <button
-                  key={t}
-                  className={`theme-btn${transport === t ? ' theme-btn--active' : ''}`}
-                  onClick={() => setTransport(t)}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="sticky-action">
-            {loading ? (
-              <button className="primary-button" disabled>
-                <Loader2 size={18} className="spin" />
-                관광지 불러오는 중...
-              </button>
-            ) : (
-              <button className="primary-button" disabled={!canGenerate} onClick={handleGenerate}>
-                <Sparkles size={18} />
-                코스 자동 생성하기
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="smart-result">
-          <div className="smart-result__card">
-            <div
-              className="smart-result__image"
-              style={{ backgroundImage: `url("${generatedCourse.imageUrl}")` }}
-            />
-            <div className="smart-result__body">
-              <div className="smart-result__badges">
-                <span className="smart-badge smart-badge--style">{generatedCourse.theme}</span>
-                <span className="smart-badge smart-badge--transport">{transport}</span>
-              </div>
-              <h2 className="smart-result__title">{generatedCourse.title}</h2>
-              <div className="smart-result__stats">
-                <span>{generatedCourse.spotCount}개 장소</span>
-                <span>{generatedCourse.distance}</span>
-                <span>{duration}</span>
-              </div>
-            </div>
-          </div>
-
-          <section className="section section--compact">
-            <div className="section__header">
-              <div>
-                <p className="section__eyebrow">Course Spots</p>
-                <h2>코스 장소</h2>
-              </div>
-              <span className="section__count">{generatedCourse.spotCount}개</span>
-            </div>
-            <div className="spot-list">
-              {generatedCourse.spots.map((spot, i) => (
-                <div key={spot.id} className="spot-item">
-                  <div className="spot-item__index">{i + 1}</div>
-                  <div className="spot-item__body">
-                    <strong>{spot.name}</strong>
-                    {generatedCourse.recommendationReasons?.[i] && (
-                      <span className="spot-reason">
-                        {generatedCourse.recommendationReasons[i]}
-                      </span>
-                    )}
-                  </div>
-                  <MapPin size={14} style={{ color: 'var(--green)', flexShrink: 0 }} />
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <div className="smart-actions">
-            <button className="primary-button" onClick={handleSave} disabled={saved}>
-              {saved ? (
+            <button type="button" className="btn btn--primary" disabled={!canGenerate} onClick={handleGenerate}>
+              {loading ? (
                 <>
-                  <Check size={18} />
-                  저장 완료
+                  <Loader2 size={18} className="spin" aria-hidden="true" />
+                  관광지 불러오는 중…
                 </>
               ) : (
                 <>
-                  <Save size={18} />
-                  이 코스 저장하기
+                  <Sparkles size={18} aria-hidden="true" />
+                  코스 자동 생성하기
                 </>
               )}
             </button>
-            {saved && (
-              <button className="secondary-button" onClick={() => navigate('/')}>
-                홈에서 확인하기
+          </div>
+        </div>
+      ) : (
+        <div className="smart-result" aria-live="polite">
+          <article className="smart-result__card">
+            {course.imageUrl ? (
+              <img className="smart-result__img" src={course.imageUrl} alt="" decoding="async" />
+            ) : null}
+            <div className="smart-result__body">
+              <div className="badge-row">
+                <span className="pill pill--brand">{course.theme}</span>
+                <span className="pill pill--muted">{transport}</span>
+                <span className="pill pill--muted">{duration}</span>
+              </div>
+              <h2 className="smart-result__title">{course.title}</h2>
+              <ul className="stat-row" aria-label="코스 요약">
+                <li>
+                  <MapPin size={14} aria-hidden="true" />
+                  {course.spotCount}곳
+                </li>
+                <li>
+                  <Route size={14} aria-hidden="true" />약 {formatKm(result.plan.distanceMeters)}
+                </li>
+                <li>
+                  <Clock size={14} aria-hidden="true" />
+                  {formatDuration(result.plan.durationMinutes)}
+                </li>
+              </ul>
+            </div>
+          </article>
+
+          {course.recommendationReasons.length > 0 && (
+            <section className="section section--compact" aria-labelledby="smart-reasons-title">
+              <h2 id="smart-reasons-title" className="section__title-sm">
+                추천 이유
+              </h2>
+              <ul className="reason-list">
+                {course.recommendationReasons.map((reason) => (
+                  <li key={reason} className="reason-item">
+                    {reason}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="section section--compact" aria-label="코스 지도">
+            <MapWrapper spots={course.spots} height={220} />
+          </section>
+
+          <section className="section section--compact" aria-labelledby="smart-spots-title">
+            <div className="section__header">
+              <div>
+                <p className="eyebrow">Course Spots</p>
+                <h2 id="smart-spots-title">방문 순서</h2>
+              </div>
+              <span className="section__count">{course.spotCount}곳</span>
+            </div>
+            <ol className="spot-list">
+              {course.spots.map((spot, i) => {
+                const subtitle = spotSubtitle(spot);
+                return (
+                  <li key={spot.id} className="spot-item">
+                    <span className="spot-item__index" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <div className="spot-item__body">
+                      <strong>{spot.name}</strong>
+                      {subtitle && <span>{subtitle}</span>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          {error && (
+            <p className="notice notice--error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="action-stack">
+            {savedId ? (
+              <Link className="btn btn--primary" to={`/courses/${encodeURIComponent(savedId)}`}>
+                <Check size={18} aria-hidden="true" />
+                저장 완료 · 코스 보러 가기
+              </Link>
+            ) : (
+              <button type="button" className="btn btn--primary" onClick={handleSave}>
+                <Save size={18} aria-hidden="true" />이 코스 저장하기
               </button>
             )}
-            <button
-              className="ghost-button"
-              onClick={() => { setGeneratedCourse(null); setSaved(false); }}
-            >
-              <RefreshCw size={16} />
-              다시 생성하기
+            <button type="button" className="btn btn--ghost" onClick={handleRegenerate}>
+              <RefreshCw size={16} aria-hidden="true" />
+              다른 조합으로 다시 생성
             </button>
           </div>
         </div>

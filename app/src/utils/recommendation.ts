@@ -1,4 +1,5 @@
 import type { Spot } from '../types/course';
+import { formatDuration, formatKm } from './routePlanner';
 
 export interface CoursePreferences {
   style: string;
@@ -6,45 +7,60 @@ export interface CoursePreferences {
   transport: string;
 }
 
-const STYLE_REASONS: Record<string, (n: number) => string> = {
-  감성: (n) => `감성적인 카페와 예술 공간 ${n}곳을 연결한 분위기 있는 코스입니다.`,
-  역사: (n) => `전주의 역사적 명소 ${n}곳을 따라 걷는 시간 여행 코스입니다.`,
-  야경: (n) => `야경이 아름다운 뷰포인트 ${n}곳을 골든아워에 맞춰 배치했습니다.`,
-  먹거리: (n) => `전주 대표 먹거리 스팟 ${n}곳을 효율적으로 탐방하는 미식 코스입니다.`,
-  자연: (n) => `자연 속에서 힐링할 수 있는 ${n}개 장소를 선별했습니다.`,
-  로컬: (n) => `현지인이 즐겨 찾는 골목과 명소 ${n}곳을 담은 알짜 코스입니다.`,
+/** 실제로 만들어진 경로에서 나온 값 — 문구가 결과와 어긋나지 않도록 함께 받는다 */
+export interface RouteFacts {
+  matchedCount: number;
+  distanceMeters: number;
+  durationMinutes: number;
+}
+
+const STYLE_NOUN: Record<string, string> = {
+  감성: '카페·예술 공간',
+  역사: '역사 명소',
+  야경: '야경 포인트',
+  먹거리: '먹거리 스팟',
+  자연: '자연 속 쉼터',
+  로컬: '로컬 골목',
 };
 
 const TRANSPORT_REASONS: Record<string, string> = {
-  도보: '두 발로 걸으며 골목골목 전주의 매력을 오롯이 느낄 수 있습니다.',
-  대중교통: '대중교통으로 편리하게 이동할 수 있어 체력 소모 없이 즐길 수 있습니다.',
-  자전거: '자전거로 빠르게 이동하며 더 넓은 범위를 탐방할 수 있습니다.',
-};
-
-const DURATION_REASONS: Record<string, string> = {
-  '짧은 코스': '1~2시간 내에 핵심 명소만 골라 방문하는 효율적인 코스입니다.',
-  반나절: '3~4시간의 여유로운 반나절 일정으로 설계된 코스입니다.',
-  하루: '전주의 다채로운 매력을 하루 종일 깊이 있게 즐길 수 있습니다.',
+  도보: '모든 구간을 걸어서 이동할 수 있도록 가까운 장소끼리 묶었어요.',
+  대중교통: '구간이 길어도 대중교통으로 무리 없이 이어지도록 배치했어요.',
+  자전거: '자전거로 넓게 둘러볼 수 있도록 반경을 넓혀 골랐어요.',
 };
 
 /**
- * Returns 1-3 human-readable recommendation strings based on
- * the selected preferences and the number of spots in the course.
+ * 생성된 코스를 설명하는 1~3개 문장.
+ * 이전에는 장소 수만 받아 "야경 포인트 5곳"처럼 말했지만, 실제로 취향과 맞는 장소는 1곳일 수도 있었다.
  */
 export function generateRecommendationReasons(
   spots: Spot[],
   preferences: CoursePreferences,
+  facts?: RouteFacts,
 ): string[] {
   const reasons: string[] = [];
+  const noun = STYLE_NOUN[preferences.style];
 
-  const styleReason = STYLE_REASONS[preferences.style];
-  if (styleReason) reasons.push(styleReason(spots.length));
+  if (noun && facts) {
+    if (facts.matchedCount === spots.length) {
+      reasons.push(`${spots.length}곳 모두 '${preferences.style}' 취향에 맞는 ${noun}이에요.`);
+    } else if (facts.matchedCount > 0) {
+      reasons.push(
+        `'${preferences.style}' 취향의 ${noun} ${facts.matchedCount}곳을 중심으로, 동선상 가까운 장소 ${spots.length - facts.matchedCount}곳을 더했어요.`,
+      );
+    } else {
+      reasons.push(`근처에 '${preferences.style}' 장소가 부족해, 동선이 좋은 주변 명소로 구성했어요.`);
+    }
+  }
 
   const transportReason = TRANSPORT_REASONS[preferences.transport];
   if (transportReason) reasons.push(transportReason);
 
-  const durationReason = DURATION_REASONS[preferences.duration];
-  if (durationReason) reasons.push(durationReason);
+  if (facts) {
+    reasons.push(
+      `되돌아가지 않는 순서로 정렬해 이동 약 ${formatKm(facts.distanceMeters)}, 체류 포함 ${formatDuration(facts.durationMinutes)} 정도 걸려요.`,
+    );
+  }
 
   return reasons;
 }
