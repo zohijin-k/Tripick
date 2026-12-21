@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { normalizeServerCourse } from '../../api/courseApi';
 import { courseImageFor } from '../../data/courseImages';
 
@@ -45,11 +45,18 @@ describe('서버 코스 변환', () => {
 });
 
 describe('서버 코스 불러오기', () => {
+  beforeEach(() => {
+    const data = new Map();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => data.set(key, String(value)),
+    });
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.resetModules();
-    sessionStorage.clear();
   });
 
   async function loadStore(fetchImpl) {
@@ -67,6 +74,17 @@ describe('서버 코스 불러오기', () => {
     expect(store.getServerCourses().map((c) => c.id)).toEqual(['jeonju-gukbap-road']);
     await store.loadServerCourses();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('새로고침하면 저장한 코스를 먼저 보여 주고 서버 오류에도 유지한다', async () => {
+    const first = await loadStore(async () => ({ ok: true, json: async () => [serverCourse()] }));
+    await first.loadServerCourses();
+    const next = await loadStore(async () => ({ ok: false, status: 503, json: async () => ({}) }));
+    expect(next.getServerCoursesState().status).toBe('ready');
+    expect(next.getServerCourses()).toEqual(first.getServerCourses());
+    await next.loadServerCourses();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(next.getServerCourses()).toEqual(first.getServerCourses());
   });
 
   test('서버 오류면 failed (화면은 예시 코스로 대신)', async () => {
