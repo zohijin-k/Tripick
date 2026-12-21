@@ -27,11 +27,14 @@
 |---|---|---|
 | ![전주 여행 코스 사진 카드](docs/screenshots/app-preview-home.png) | ![전주 야경 산책로의 지표와 경로](docs/screenshots/app-preview-detail.png) | ![자동 생성한 코스의 이름 편집과 저장](docs/screenshots/app-preview-save.png) |
 
-### 웹
+<details>
+<summary>웹 화면 보기</summary>
 
 | 검증 랭킹 TOP 5 (예시 데이터) | 미식 시드 코스 상세 | 코스 수행 (GPS 체크인) | 자동 코스 생성 (TourAPI 관광지) |
 |---|---|---|---|
 | ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 코스 수행](docs/screenshots/web-trace.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
+
+</details>
 
 <details>
 <summary>원스토어 배포 버전의 안드로이드 화면 보기</summary>
