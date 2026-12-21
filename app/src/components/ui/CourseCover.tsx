@@ -15,14 +15,17 @@ export function CourseCover({
   course,
   style,
   children,
+  fallback,
 }: React.PropsWithChildren<{
   course: Course;
+  fallback?: React.ReactElement;
   style: StyleProp<ViewStyle>;
 }>) {
   const uri = getCourseImage(course);
   const local = !course.imageUrl && bundled[course.id];
   const [failed, setFailed] = useState<string>();
   const source = local || (uri && failed !== uri ? { uri } : null);
+  if (!source && fallback) return fallback;
   return (
     <View style={[styles.cover, style]}>
       <LinearGradient

@@ -11,8 +11,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { CourseCover } from '../components/ui/CourseCover';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -49,7 +52,7 @@ type SyncState = 'syncing' | 'live' | 'offline';
 
 // ─── 코스 목록 ───────────────────────────────────────────────────────────
 
-function CourseRow({
+function CourseCard({
   course,
   rank,
   mine,
@@ -62,6 +65,8 @@ function CourseRow({
   onPress: () => void;
   onLongPress?: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const coverHeight = Math.min(320, Math.max(184, (width - space.xl * 2) / 1.68));
   const verified = isVerifiedCourse(course);
   const departure = course.spots[0] ? `${course.spots[0].name} 출발` : '';
   const score = verified ? scoreOf(course).toFixed(1) : '';
@@ -69,6 +74,14 @@ function CourseRow({
     verified && !mine
       ? `, 트리픽 ${score}점, 완주율 ${formatCompletionRate(course)}, 만족도 ${formatAverageRating(course)}, 수행자 ${course.performers}명`
       : '';
+  const label = verified ? (rank ? `${rank}위` : undefined) : mine ? undefined : '신규';
+  const meta = `${departure || course.area} · ${course.distance} · ${course.spotCount}곳`;
+  const badges = (photo: boolean) => (
+    <View style={styles.badges}>
+      {label && <Badge label={label} tone={photo ? 'glass' : 'neutral'} />}
+      <Badge label={course.theme} tone={photo ? 'glass' : 'neutral'} />
+    </View>
+  );
   return (
     <PressableScale
       style={styles.course}
@@ -82,33 +95,44 @@ function CourseRow({
         if (e.nativeEvent.actionName === 'delete') onLongPress?.();
       }}
     >
-      <View style={styles.row}>
-        <RouteGlyph spots={course.spots} />
-        <View style={styles.flex}>
-          <View style={styles.meta}>
-            {rank && verified ? <Text style={styles.rank}>{rank}위</Text> : null}
-            <Ionicons name={icons[course.theme] ?? 'pricetag-outline'} size={14} color={colors.textMuted} />
-            <Text style={styles.category}>
-              {course.theme} · {course.distance} · {course.spotCount}곳
+      <CourseCover
+        course={course}
+        style={styles.photoCard}
+        fallback={
+          <View style={styles.routeCard}>
+            <RouteGlyph spots={course.spots} />
+            <View style={styles.flex}>
+              {badges(false)}
+              <Text style={styles.routeTitle} numberOfLines={2}>
+                {course.title}
+              </Text>
+              <Text style={type.caption}>{meta}</Text>
+            </View>
+          </View>
+        }
+      >
+        <LinearGradient
+          colors={['#00000022', '#00000000', '#00000022', '#000000cc']}
+          locations={[0, 0.28, 0.45, 1]}
+          style={[styles.shade, { minHeight: coverHeight }]}
+        >
+          {badges(true)}
+          <View>
+            <Text style={styles.photoTitle} numberOfLines={2}>
+              {course.title}
+            </Text>
+            <Text style={styles.photoMeta} numberOfLines={2}>
+              {meta}
             </Text>
           </View>
-          <Text style={styles.rowTitle} numberOfLines={2}>
-            {course.title}
-          </Text>
-          {departure ? <Text style={styles.rowMeta}>{departure}</Text> : null}
-        </View>
-        <Ionicons name="chevron-forward" size={16} color={colors.textDisabled} />
-      </View>
+        </LinearGradient>
+      </CourseCover>
       {verified && !mine && (
         <View style={styles.stats}>
-          <StatRow
-            items={[
-              { label: 'TRIPICK', value: score },
-              { label: '완주율', value: formatCompletionRate(course) },
-              { label: '만족도', value: `★ ${formatAverageRating(course)}` },
-              { label: '수행자', value: `${course.performers}명` },
-            ]}
-          />
+          <Text style={styles.statScore}>TRIPICK {score}</Text>
+          <Text style={styles.stat}>완주율 {formatCompletionRate(course)}</Text>
+          <Text style={styles.stat}>★ {formatAverageRating(course)}</Text>
+          <Text style={styles.stat}>수행자 {course.performers}명</Text>
         </View>
       )}
     </PressableScale>
@@ -499,7 +523,7 @@ export function HomeScreen() {
                   </Glass>
                 ))}
               {myCourses.map((course) => (
-                <CourseRow
+                <CourseCard
                   key={course.id}
                   course={course}
                   mine
@@ -524,7 +548,7 @@ export function HomeScreen() {
                 </Glass>
               )}
               {results.map((course) => (
-                <CourseRow key={course.id} course={course} onPress={() => openCourse(course.id)} />
+                <CourseCard key={course.id} course={course} onPress={() => openCourse(course.id)} />
               ))}
             </View>
           ) : (
@@ -561,8 +585,8 @@ export function HomeScreen() {
                 />
                 {sync === 'syncing' && ranked.length === 0 ? (
                   <>
-                    <Skeleton height={100} />
-                    <Skeleton height={100} />
+                    <Skeleton height={184} />
+                    <Skeleton height={184} />
                   </>
                 ) : ranked.length === 0 ? (
                   <View style={styles.empty}>
@@ -570,7 +594,7 @@ export function HomeScreen() {
                   </View>
                 ) : (
                   ranked.map((course, i) => (
-                    <CourseRow key={course.id} course={course} rank={i + 1} onPress={() => openCourse(course.id)} />
+                    <CourseCard key={course.id} course={course} rank={i + 1} onPress={() => openCourse(course.id)} />
                   ))
                 )}
               </View>
@@ -580,7 +604,7 @@ export function HomeScreen() {
                   <SectionHeader title="더 많은 코스" right={<Text style={styles.source}>{rest.length}개</Text>} />
 
                   {rest.map((course) => (
-                    <CourseRow key={course.id} course={course} onPress={() => openCourse(course.id)} />
+                    <CourseCard key={course.id} course={course} onPress={() => openCourse(course.id)} />
                   ))}
                 </View>
               )}
@@ -618,17 +642,6 @@ export function HomeScreen() {
     </View>
   );
 }
-
-const icons: Record<string, React.ComponentProps<typeof Ionicons>['name']> = {
-  야경: 'moon-outline',
-  자연: 'leaf-outline',
-  예술: 'color-palette-outline',
-  카페: 'cafe-outline',
-  시장: 'storefront-outline',
-  로컬: 'map-outline',
-  음식: 'restaurant-outline',
-  역사: 'library-outline',
-};
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -699,18 +712,40 @@ const styles = StyleSheet.create({
   nearbyArrow: { color: colors.text, fontSize: 26, fontWeight: '600' },
 
   section: { marginBottom: space.xl },
-  sectionHeader: { marginBottom: space.xs },
+  sectionHeader: { marginBottom: space.md },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { ...type.title, flexShrink: 1 },
   source: { ...type.micro, fontWeight: '600' },
-  course: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingVertical: space.lg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  category: { ...type.caption, fontWeight: '600', flexShrink: 1 },
-  rank: { ...type.bodyStrong, marginRight: 4 },
-  rowTitle: { ...type.headline, fontSize: 18, marginVertical: 4 },
-  rowMeta: { ...type.caption, fontSize: 13, lineHeight: 19 },
-  stats: { paddingTop: space.lg, paddingBottom: space.xs },
+  course: { marginBottom: space.lg },
+  photoCard: { borderRadius: radius.xl - 6 },
+  shade: {
+    padding: space.lg,
+    justifyContent: 'space-between',
+    gap: 32,
+  },
+  badges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  photoTitle: { ...type.title, color: colors.textOnDark, fontSize: 22, lineHeight: 28 },
+  photoMeta: { ...type.body, color: colors.textOnDark, fontWeight: '600', marginTop: space.xs },
+  routeCard: {
+    flexDirection: 'row',
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: space.md,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  routeTitle: { ...type.headline, fontSize: 18, marginVertical: space.xs },
+  stats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 5,
+    paddingHorizontal: space.xs,
+    paddingTop: space.sm,
+  },
+  statScore: { ...type.caption, color: colors.text, fontWeight: '800' },
+  stat: { ...type.caption, fontWeight: '600' },
   festStrip: { gap: space.md, paddingRight: space.xl },
   festCard: { width: 168 },
   festImage: {

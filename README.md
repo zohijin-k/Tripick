@@ -19,17 +19,28 @@
 
 ## 화면
 
-**안드로이드 앱 (원스토어 배포 버전)**
+### 모바일 앱 미리보기
 
-| 홈 | 코스 상세 | 코스 수행 |
+예시 데이터로 구성한 개발 버전을 React Native Web에서 캡처했습니다. 실제 기기에서는 글꼴과 유리 효과가 다르게 보일 수 있습니다.
+
+| 사진으로 코스 둘러보기 | 코스 상세 | 내 코스에 저장 |
 |---|---|---|
-| ![앱 홈](docs/screenshots/home.png) | ![앱 코스 상세](docs/screenshots/detail.png) | ![앱 코스 수행](docs/screenshots/trace.png) |
+| ![전주 여행 코스 사진 카드](docs/screenshots/app-preview-home.png) | ![전주 야경 산책로의 지표와 경로](docs/screenshots/app-preview-detail.png) | ![자동 생성한 코스의 이름 편집과 저장](docs/screenshots/app-preview-save.png) |
 
-**웹**
+### 웹
 
 | 검증 랭킹 TOP 5 (예시 데이터) | 미식 시드 코스 상세 | 코스 수행 (GPS 체크인) | 자동 코스 생성 (TourAPI 관광지) |
 |---|---|---|---|
 | ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 코스 수행](docs/screenshots/web-trace.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
+
+<details>
+<summary>원스토어 배포 버전의 안드로이드 화면 보기</summary>
+
+| 홈 | 코스 상세 | 코스 수행 |
+|---|---|---|
+| ![배포 버전 홈](docs/screenshots/home.png) | ![배포 버전 코스 상세](docs/screenshots/detail.png) | ![배포 버전 코스 수행](docs/screenshots/trace.png) |
+
+</details>
 
 ## 핵심 기능
 

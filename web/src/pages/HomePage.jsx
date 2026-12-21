@@ -173,8 +173,8 @@ function HomePage({ mine = false }) {
       ) : (
         <>
           {usingExample && (
-            <p className="notice notice--info" role="status">
-              서버에 연결하지 못해 예시 코스를 보여 드려요. 수치는 실제 기록이 아니에요.
+            <p className="helper-text" role="status">
+              {status === 'disabled' ? '예시 코스와 랭킹입니다.' : '서버 연결 실패 · 예시 코스와 랭킹을 표시합니다.'}
             </p>
           )}
           {topFive.length > 0 && (

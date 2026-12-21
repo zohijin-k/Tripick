@@ -51,8 +51,9 @@ describe('route smoke render', () => {
     expect(html).toContain('TOP 1');
     expect(html).toContain('숨은 전주 보너스');
     expect(html).toContain('aria-label="주요 메뉴"');
-    expect(html).toContain('class="route-glyph"');
-    expect(html).not.toContain('<img');
+    expect(html).toContain('src="/night.jpg"');
+    expect(html).toContain('3428535_image2_1.jpg');
+    expect(html).not.toContain('data:image/svg+xml');
     expect(html).toContain('더 많은 코스');
   });
 
@@ -70,6 +71,7 @@ describe('route smoke render', () => {
     try {
       const html = render('/mine');
       expect(html).toContain('나의 산책');
+      expect(html).toContain('class="route-glyph"');
       expect(html).not.toContain('검증된 코스 TOP 5');
     } finally {
       localStorage.removeItem('tripick_user_courses');
