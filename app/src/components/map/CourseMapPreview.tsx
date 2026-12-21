@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import type { Spot } from '../../types/course';
 import { projectToFrame, segmentStyle } from '../../utils/mapProjection';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Glass } from '../ui/Glass';
+import { KakaoMapView } from './KakaoMapView';
 import { colors, radius, shadows, space, type } from '../../theme';
 
 interface Props {
@@ -14,23 +15,32 @@ interface Props {
   height?: number;
   /** 카드 안에 들어갈 때: 바깥 카드·제목 없이 지도만 */
   embedded?: boolean;
+  /** false면 카카오맵을 띄우지 않고 도식만 그린다 (화면 밖 카드 등) */
+  live?: boolean;
 }
 
 const MARKER = 28;
+const NO_IDS: string[] = [];
 
 /**
- * 코스 경로 미리보기 (타일 지도 없이 좌표만으로 그리는 도식).
- * 축척을 유지해 실제 동선 모양을 보여 주고, 방문한 구간은 초록으로 칠한다.
+ * 코스 경로 지도. 카카오맵을 띄우고, 불러오는 동안이나 실패했을 때는 좌표만으로 그린 도식을 보여 준다.
+ * 도식은 축척을 유지해 실제 동선 모양을 보여 주고, 방문한 구간은 초록으로 칠한다.
  */
 export function CourseMapPreview({
   spots,
-  visitedSpotIds = [],
+  visitedSpotIds = NO_IDS,
   activeSpotId = null,
   userLocation = null,
   height = 220,
   embedded = false,
+  live = true,
 }: Props) {
   const [width, setWidth] = useState(0);
+  const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const onMapReady = useCallback(() => setMapStatus('ready'), []);
+  const onMapFail = useCallback(() => setMapStatus('failed'), []);
+  const useMap = live && mapStatus !== 'failed';
+  const showDiagram = !useMap || mapStatus !== 'ready';
   const visited = useMemo(() => new Set(visitedSpotIds), [visitedSpotIds]);
   const projection = useMemo(
     () => projectToFrame(spots, width, height, MARKER, userLocation),
@@ -55,8 +65,22 @@ export function CourseMapPreview({
         onLayout={onLayout}
         accessible
         accessibilityRole="image"
-        accessibilityLabel={`코스 경로 도식, ${geoCount}개 지점${visited.size > 0 ? `, ${visited.size}곳 방문 완료` : ''}`}
+        accessibilityLabel={`코스 경로 지도, ${geoCount}개 지점${visited.size > 0 ? `, ${visited.size}곳 방문 완료` : ''}`}
       >
+        {useMap && (
+          <View style={StyleSheet.absoluteFill}>
+            <KakaoMapView
+              spots={spots}
+              visitedSpotIds={visitedSpotIds}
+              activeSpotId={activeSpotId}
+              userLocation={userLocation}
+              onReady={onMapReady}
+              onFail={onMapFail}
+            />
+          </View>
+        )}
+        {showDiagram && (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <LinearGradient style={StyleSheet.absoluteFill} colors={['#e7e7e7', '#f9f9f9', '#ececec']}
           start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
         {Array.from({ length: Math.floor(width / 32) }, (_, i) =>
@@ -113,6 +137,8 @@ export function CourseMapPreview({
         )}
 
         {projection.metersPerPx > 0 && <ScaleBar metersPerPx={projection.metersPerPx} />}
+        </View>
+        )}
       </View>
     );
 

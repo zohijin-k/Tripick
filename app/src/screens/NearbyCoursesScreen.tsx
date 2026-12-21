@@ -75,7 +75,13 @@ export function NearbyCoursesScreen() {
                 </LinearGradient>
               </CourseCover>
 
-              <CourseMapPreview spots={course.spots} height={240} />
+              {/* 지도는 보고 있는 코스에만 띄운다 (코스마다 WebView를 만들지 않도록) */}
+              <CourseMapPreview
+                key={course.id === current?.id ? 'live' : 'diagram'}
+                spots={course.spots}
+                height={240}
+                live={course.id === current?.id}
+              />
 
               <SpotList spots={course.spots} />
             </ScrollView>

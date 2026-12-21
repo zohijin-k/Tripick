@@ -45,8 +45,10 @@ EXPO_PUBLIC_API_BASE_URL=https://tripick-api.onrender.com/api
 
 - `expo-location`: Trace 화면에서 위치를 계속 관찰하고 50m 이내 진입을 감지합니다.
 - `expo-notifications`: 관광지 주변에서 추천 코스가 발견되면 로컬 알림을 표시합니다.
-- 코스 상세의 경로 미리보기는 장소 좌표를 상대 위치로 표시하는 React Native 뷰입니다.
-- 별도 지도 SDK 키가 필요하지 않으며, 네이티브 Kakao/Google 지도는 스토어 안정화 이후 추가할 예정입니다.
+- 코스 지도는 `react-native-webview`로 웹에 배포된 지도 전용 페이지(`https://tripick-retour.vercel.app/app-map.html`, 소스는 `web/app-map.html`·`web/src/appMap.js`)를 열어 카카오맵을 보여 줍니다.
+- 카카오 키는 웹(Vercel)의 `VITE_KAKAO_MAP_KEY`만 쓰므로 앱에는 키가 없습니다. 웹을 먼저 배포한 뒤 앱을 빌드해야 합니다.
+- 지도를 불러오는 중이거나 실패하면 장소 좌표로 그린 경로 도식을 대신 보여 줍니다.
+- 이용자 위치는 기기 안에서 지도 위 점으로만 표시하고, 지도 화면을 그 위치로 옮기지 않습니다.
 
 수동 체크인은 제거했습니다. 좌표가 없는 장소는 자동 체크인할 수 있으므로 TourAPI 데이터 적재 시 좌표를 필수로 확인해야 합니다.
 
