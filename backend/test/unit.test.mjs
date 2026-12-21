@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { pbkdf2Sync, randomBytes, scryptSync } from 'node:crypto';
 import { test } from 'node:test';
+import { of } from 'rxjs';
 
 const load = async (path) => (await import(`../dist/${path}.js`)).default;
 const { hashPassword, verifyPassword } = await load('auth/password');
 const { normalizeTourSpot } = await load('tour/mappers/tour-spot.mapper');
-const { toJeonjuFestivals } = await load('tour/tour.service');
+const { toJeonjuFestivals, TourService } = await load('tour/tour.service');
 const { parseContentTypes } = await load('tour/dto/get-jeonju-spots-query.dto');
 const { resolveJwtSecret } = await load('config/configuration');
 const { mapPrismaErrorCode } = await load('common/filters/all-exceptions.filter');
@@ -146,6 +147,39 @@ test('진행·예정 전주 행사가 없으면 최근 지난 행사를 표시�
   // 진행 중인 행사가 하나라도 있으면 지난 행사는 내려가지 않는다
   const mixed = toJeonjuFestivals([item('oct', '20261001', '20261012'), item('now', '20270101', '20270120')], today);
   assert.deepEqual(mixed.map((f) => [f.id, f.title, f.isEnded]), [['now', '축제 now', false]]);
+});
+
+test('TourAPI는 법정동 코드로 조회한다: 관광지는 완산구·덕진구 모두, 축제는 전북 전체', async () => {
+  const calls = [];
+  const http = {
+    get: (url, { params }) => {
+      calls.push({ op: url.split('/').pop(), params });
+      const item = { contentid: `${params.contentTypeId}-${params.lDongSignguCd}`, title: '장소', mapx: '127.1', mapy: '35.8' };
+      return of({ data: { response: { header: { resultCode: '0000' }, body: { totalCount: 1, items: { item: [item] } } } } });
+    },
+  };
+  const config = { get: (key) => ({ 'tourApi.key': 'test-key', 'tourApi.baseUrl': 'https://tour.test' })[key] };
+  const service = new TourService(http, config);
+
+  const spots = await service.getJeonjuSpots({ contentTypes: ['12', '14'] });
+  assert.equal(spots.count, 4);
+  assert.deepEqual(
+    calls.map((c) => [c.op, c.params.contentTypeId, c.params.lDongRegnCd, c.params.lDongSignguCd]),
+    [
+      ['areaBasedList2', '12', '52', '111'],
+      ['areaBasedList2', '12', '52', '113'],
+      ['areaBasedList2', '14', '52', '111'],
+      ['areaBasedList2', '14', '52', '113'],
+    ],
+  );
+  // 예전 지역코드를 함께 보내면 결과가 다시 거의 비므로 섞지 않는다
+  assert.ok(calls.every((c) => !('areaCode' in c.params) && !('sigunguCode' in c.params)));
+
+  calls.length = 0;
+  await service.getJeonjuFestivals();
+  assert.equal(calls[0].op, 'searchFestival2');
+  assert.equal(calls[0].params.lDongRegnCd, '52');
+  assert.ok(!('areaCode' in calls[0].params));
 });
 
 test('contentTypes 쿼리는 콤마·반복 파라미터를 합치고 공백·중복을 정리한다', () => {

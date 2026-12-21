@@ -51,7 +51,7 @@ backend/
 │   │   └── health/          # GET /api/health
 │   ├── config/
 │   │   ├── configuration.ts       # 환경변수 → AppConfig 매핑 (ConfigModule)
-│   │   └── jeonju.constants.ts    # 전주 지역코드(areaCode/sigunguCode), 기본 contentTypeId
+│   │   └── jeonju.constants.ts    # 전주 법정동 코드(lDongRegnCd/lDongSignguCd), 기본 contentTypeId
 │   └── tour/                # TourAPI 프록시 모듈
 │       ├── tour.module.ts
 │       ├── tour.controller.ts     # GET /api/tour/spots/jeonju
@@ -77,7 +77,7 @@ DB에 `SELECT 1`을 보내 연결까지 확인합니다. DB가 응답하지 않�
 
 ### `GET /api/tour/spots/jeonju`
 
-전주(전북특별자치도 37 / 전주시 12) 관광지(`12`)·문화시설(`14`) 데이터를 TourAPI `areaBasedList2`에서 병렬 조회해 정규화한 뒤 반환합니다.
+전주(법정동 코드 전북특별자치도 52 / 완산구 111·덕진구 113) 관광지(`12`)·문화시설(`14`) 데이터를 TourAPI `areaBasedList2`에서 병렬 조회해 정규화한 뒤 반환합니다.
 
 Query:
 

@@ -6,8 +6,8 @@ import {
   DEFAULT_CONTENT_TYPE_IDS,
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
-  JEONJU_AREA_CODE,
-  JEONJU_SIGUNGU_CODE,
+  JEONJU_LDONG_REGN_CODE,
+  JEONJU_LDONG_SIGNGU_CODES,
 } from '../config/jeonju.constants';
 import { GetJeonjuSpotsQueryDto } from './dto/get-jeonju-spots-query.dto';
 import type { TourApiRawItem, TourApiResponse, TourSpot } from './interfaces/tour-spot.interface';
@@ -154,8 +154,14 @@ export class TourService {
       throw new TourApiUnavailableError('TOUR_API_KEY가 설정되지 않았습니다.');
     }
 
+    // 전주는 완산구·덕진구 두 법정동 시군구로 나뉘어 있어 타입마다 두 구를 함께 조회한다.
+    const requests = contentTypeIds.flatMap((contentTypeId) =>
+      JEONJU_LDONG_SIGNGU_CODES.map((signguCode) => ({ contentTypeId, signguCode })),
+    );
     const results = await Promise.allSettled(
-      contentTypeIds.map((contentTypeId) => this.fetchAreaList(apiKey, contentTypeId, page, pageSize)),
+      requests.map(({ contentTypeId, signguCode }) =>
+        this.fetchAreaList(apiKey, contentTypeId, signguCode, page, pageSize),
+      ),
     );
 
     const fulfilled = results.filter(
@@ -231,7 +237,7 @@ export class TourService {
     const from = formatYyyymmdd(new Date(Date.now() - 365 * 24 * 60 * 60 * 1000));
 
     // 시군구 코드로 좁히면 등록 코드가 다른 축제가 누락될 수 있어
-    // 전북 전체로 조회한 뒤 주소·제목으로 '전주'를 필터링한다.
+    // 전북 전체(법정동 52)로 조회한 뒤 주소·제목으로 '전주'를 필터링한다.
     const items: TourApiFestivalRawItem[] = [];
     for (let pageNo = 1; pageNo <= FESTIVAL_MAX_PAGES; pageNo += 1) {
       const params = {
@@ -240,7 +246,7 @@ export class TourService {
         MobileOS: 'ETC',
         MobileApp: 'TRIPICK',
         _type: 'json',
-        areaCode: JEONJU_AREA_CODE,
+        lDongRegnCd: JEONJU_LDONG_REGN_CODE,
         eventStartDate: from,
         serviceKey: apiKey,
       };
@@ -282,6 +288,7 @@ export class TourService {
   private async fetchAreaList(
     apiKey: string,
     contentTypeId: string,
+    signguCode: string,
     page: number,
     pageSize: number,
   ): Promise<TourApiRawItem[]> {
@@ -295,8 +302,8 @@ export class TourService {
       MobileOS: 'ETC',
       MobileApp: 'TRIPICK',
       _type: 'json',
-      areaCode: JEONJU_AREA_CODE,
-      sigunguCode: JEONJU_SIGUNGU_CODE,
+      lDongRegnCd: JEONJU_LDONG_REGN_CODE,
+      lDongSignguCd: signguCode,
       contentTypeId,
       serviceKey: apiKey,
     };

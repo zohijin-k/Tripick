@@ -1,6 +1,8 @@
-// 한국관광공사 TourAPI 지역코드 - 전북특별자치도(37) / 전주시(12)
-export const JEONJU_AREA_CODE = '37';
-export const JEONJU_SIGUNGU_CODE = '12';
+// 한국관광공사 TourAPI(KorService2) 법정동 코드 - 전북특별자치도(52) / 전주시 완산구(111)·덕진구(113)
+// 예전 지역코드(areaCode 37, sigunguCode 12)는 2026년 말 기준 일부 항목에만 남아 있어
+// 관광지는 2곳, 축제는 0건만 조회된다. 법정동 코드로 조회해야 전주 전체가 나온다.
+export const JEONJU_LDONG_REGN_CODE = '52';
+export const JEONJU_LDONG_SIGNGU_CODES = ['111', '113'];
 
 // contentTypeId: 12=관광지, 14=문화시설
 export const DEFAULT_CONTENT_TYPE_IDS = ['12', '14'];
