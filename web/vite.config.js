@@ -6,6 +6,8 @@ export default defineConfig({
   build: {
     target: 'es2020',
     rollupOptions: {
+      // app-map.html: 모바일 앱의 WebView가 여는 지도 전용 페이지
+      input: { main: 'index.html', appMap: 'app-map.html' },
       output: {
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
