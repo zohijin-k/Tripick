@@ -1,4 +1,5 @@
 import mockCourses from '../data/mockCourses';
+import { getServerCourses } from './serverCourses';
 
 const STORAGE_KEY = 'tripick_user_courses';
 
@@ -22,11 +23,14 @@ export function saveUserCourse(course) {
 }
 
 /**
- * id로 코스를 찾습니다. 사용자 코스는 매번 새로 파싱된 객체이므로
- * 컴포넌트에서는 반드시 useMemo(() => findCourse(id), [id])로 고정해 사용하세요.
+ * id로 코스를 찾습니다. 서버 코스 → 내장 예시 코스 → 이 브라우저에 저장한 코스 순입니다.
+ * 사용자 코스는 매번 새로 파싱된 객체이므로 컴포넌트에서는 useMemo로 고정해 사용하세요.
+ * @param {string} courseId
+ * @param {Array|null} [serverCourses] 서버 코스 목록 (기본: 현재 받은 목록)
  */
-export function findCourse(courseId) {
+export function findCourse(courseId, serverCourses = getServerCourses()) {
   return (
+    serverCourses?.find((c) => c.id === courseId) ??
     mockCourses.find((c) => c.id === courseId) ??
     getUserCourses().find((c) => c.id === courseId) ??
     null

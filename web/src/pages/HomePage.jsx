@@ -1,15 +1,14 @@
 import { Info, Plus, Search, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import CourseCard from '../components/CourseCard';
+import PageFallback from '../components/PageFallback';
 import mockCourses from '../data/mockCourses';
+import { useServerCourses } from '../hooks/useServerCourses';
 import { compareRanking, isVerifiedCourse, MIN_VERIFIED_PERFORMERS } from '../utils/courseMetrics';
 import { getUserCourses } from '../utils/courseStorage';
 
 const normalize = (value) => value.toLowerCase().replace(/\s+/g, '');
-const courses = [...mockCourses].sort(compareRanking);
-const topFive = courses.filter(isVerifiedCourse).slice(0, 5);
-const others = courses.filter((course) => !topFive.includes(course));
 
 function CourseList({ items, ranked }) {
   return (
@@ -52,7 +51,16 @@ function HomePage({ mine = false }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [userCourses] = useState(() => getUserCourses().reverse());
-  const source = mine ? userCourses : [...userCourses, ...courses];
+  const { courses: serverCourses, status } = useServerCourses();
+  // 서버 코스가 있으면 실제 기록을, 서버에 닿지 못하면 내장 예시 코스를 보여 줍니다.
+  const usingExample = !serverCourses;
+  const waiting = !mine && usingExample && status === 'loading';
+  const { courses, topFive, others } = useMemo(() => {
+    const sorted = [...(serverCourses ?? mockCourses)].sort(compareRanking);
+    const top = sorted.filter(isVerifiedCourse).slice(0, 5);
+    return { courses: sorted, topFive: top, others: sorted.filter((course) => !top.includes(course)) };
+  }, [serverCourses]);
+  const source = mine ? userCourses : [...userCourses, ...(waiting ? [] : courses)];
   const themes = [...new Set(source.map((course) => course.theme))];
   const results = source.filter(
     (course) =>
@@ -160,8 +168,15 @@ function HomePage({ mine = false }) {
             </div>
           )}
         </section>
+      ) : waiting ? (
+        <PageFallback />
       ) : (
         <>
+          {usingExample && (
+            <p className="notice notice--info" role="status">
+              서버에 연결하지 못해 예시 코스를 보여 드려요. 수치는 실제 기록이 아니에요.
+            </p>
+          )}
           {topFive.length > 0 && (
             <section className="section ranking">
               <div className="section__header">

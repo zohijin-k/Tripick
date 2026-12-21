@@ -11,6 +11,8 @@ import {
   isVerifiedCourse,
   MIN_VERIFIED_PERFORMERS,
 } from '../utils/courseMetrics';
+import PageFallback from '../components/PageFallback';
+import { useServerCourses } from '../hooks/useServerCourses';
 import { findCourse } from '../utils/courseStorage';
 import {
   getReviewsForCourse,
@@ -58,11 +60,13 @@ function CourseDetailPage() {
   const { courseId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  // 사용자 코스는 findCourse가 매번 새 객체를 만들므로 id 기준으로 고정합니다.
-  const course = useMemo(() => findCourse(courseId), [courseId]);
+  const { courses: serverCourses, status } = useServerCourses();
+  // 사용자 코스는 findCourse가 매번 새 객체를 만들므로 id·서버 목록 기준으로 고정합니다.
+  const course = useMemo(() => findCourse(courseId, serverCourses), [courseId, serverCourses]);
   const reviews = useMemo(() => getReviewsForCourse(courseId), [courseId]);
 
-  if (!course) return <NotFound />;
+  // 직접 링크로 들어온 서버 코스는 목록을 받는 동안 기다립니다.
+  if (!course) return status === 'loading' ? <PageFallback /> : <NotFound />;
 
   const verified = isVerifiedCourse(course);
   // 집계 평균(수행자 수만큼의 평가로 간주)에 이 기기의 리뷰를 가중 병합 — 리뷰 1개가 평균을 덮어쓰지 않습니다.

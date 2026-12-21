@@ -14,6 +14,8 @@ import { Link, useParams } from 'react-router-dom';
 import MapWrapper from '../components/MapWrapper';
 import NotFound from '../components/NotFound';
 import ReviewModal from '../components/ReviewModal';
+import PageFallback from '../components/PageFallback';
+import { useServerCourses } from '../hooks/useServerCourses';
 import { findCourse } from '../utils/courseStorage';
 import {
   calculateDistanceMeters,
@@ -56,9 +58,12 @@ function TracePage() {
 }
 
 function TraceSession({ courseId }) {
-  // 사용자 코스는 findCourse가 매번 새 객체를 반환하므로 id 기준으로 고정합니다.
-  const course = useMemo(() => findCourse(courseId), [courseId]);
-  if (!course) return <NotFound />;
+  const { courses: serverCourses, status } = useServerCourses();
+  const found = useMemo(() => findCourse(courseId, serverCourses), [courseId, serverCourses]);
+  // 수행 중에는 처음 찾은 코스를 그대로 씁니다. 서버 목록이 새로 와도 진행 중인 화면이 바뀌지 않게 합니다.
+  const [course, setCourse] = useState(found);
+  if (!course && found) setCourse(found);
+  if (!course) return status === 'loading' ? <PageFallback /> : <NotFound />;
   return <TraceView course={course} />;
 }
 

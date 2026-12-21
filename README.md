@@ -10,7 +10,7 @@
 | 채널 | 링크 | 비고 |
 |---|---|---|
 | 안드로이드 앱 | https://onesto.re/0001008195 | 원스토어 · 메인 서비스 |
-| 웹 | https://tripick-retour.vercel.app | 로그인 없이 이용 · 내장 예시 데이터 |
+| 웹 | https://tripick-retour.vercel.app | 로그인 없이 이용 · 서버의 실제 코스 표시 |
 | API | https://tripick-api.onrender.com/api | 공개 베타 |
 | API 문서 | https://tripick-api.onrender.com/api-docs | Swagger |
 
@@ -95,7 +95,7 @@ tripick/
 | `web/` | React 18 · Vite 5 · React Router 6 · 카카오맵 JavaScript SDK | [`web/README.md`](web/README.md) |
 | `backend/` | NestJS · Prisma · PostgreSQL · JWT · Swagger | [`backend/README.md`](backend/README.md) |
 
-백엔드는 요청 횟수 제한, 보안 헤더(helmet), 입력 검증, scrypt 비밀번호 해싱, 전역 예외 처리를 적용했습니다. 서버에 연결할 수 없을 때 앱은 내장 예시 데이터로 화면을 유지합니다.
+백엔드는 요청 횟수 제한, 보안 헤더(helmet), 입력 검증, scrypt 비밀번호 해싱, 전역 예외 처리를 적용했습니다. 서버에 연결할 수 없을 때 앱과 웹은 내장 예시 데이터로 화면을 유지하고, 웹은 예시라는 안내를 함께 보여 줍니다.
 
 ## 실행 방법
 
@@ -130,7 +130,7 @@ cp .env.example .env   # VITE_API_BASE_URL, VITE_KAKAO_MAP_KEY
 npm run dev            # http://localhost:5173
 ```
 
-`VITE_API_BASE_URL`(끝에 `/api` 포함)을 비워 두면 내장 관광지 데이터를 씁니다. 카카오맵 키가 없거나 등록되지 않은 도메인이면 자체 경로 미리보기로 대신합니다.
+`VITE_API_BASE_URL`(끝에 `/api` 포함)을 비워 두면 서버 없이 내장 예시 코스와 관광지 데이터를 씁니다. 카카오맵 키가 없거나 등록되지 않은 도메인이면 자체 경로 미리보기로 대신합니다.
 
 ## 테스트 · 운영
 
