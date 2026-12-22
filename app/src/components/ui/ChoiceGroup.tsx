@@ -38,7 +38,7 @@ export function ChoiceGroup<T extends string>({ title, options, selected, onSele
       <View style={styles.options} accessibilityRole="radiogroup" accessibilityLabel={title}>
         {options.map((value) => {
           const active = value === selected;
-          const color = active ? colors.text : colors.textSecondary;
+          const color = active ? colors.brand : colors.textSecondary;
           return (
             <PressableScale
               key={value}
@@ -50,7 +50,7 @@ export function ChoiceGroup<T extends string>({ title, options, selected, onSele
                 if (!active) onSelect(value);
               }}
             >
-              {active && icons[value] && <Ionicons name="checkmark-circle" color={colors.text} size={15} style={styles.check} />}
+              {active && icons[value] && <Ionicons name="checkmark-circle" color={color} size={15} style={styles.check} />}
               {icons[value] && <Ionicons name={icons[value]} color={color} size={21} />}
               <Text style={[styles.label, { color }]}>{value}</Text>
               {hint && <Text style={[styles.hint, { color }]}>{hint(value)}</Text>}
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   check: { position: 'absolute', top: 3, right: 3 },
-  active: { backgroundColor: colors.surface, borderColor: colors.text, borderWidth: 1.5 },
+  active: { backgroundColor: colors.surface, borderColor: colors.brand, borderWidth: 1.5 },
   label: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
   hint: { fontSize: 11, fontWeight: '500', textAlign: 'center' },
 });

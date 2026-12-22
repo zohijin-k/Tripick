@@ -19,7 +19,7 @@ let sdkReady = false;
 
 function addMarker(maps, position, label, variant, zIndex) {
   const el = document.createElement('div');
-  el.className = `marker marker--${variant}`;
+  el.className = `kakao-marker kakao-marker--${variant}`;
   el.textContent = label;
   overlays.push(new maps.CustomOverlay({ map, position, content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex }));
 }
@@ -64,9 +64,9 @@ function draw() {
   overlays.forEach((o) => o.setMap(null));
   overlays = [];
   spots.forEach((s, i) => {
-    if (visitedIds.includes(s.id)) addMarker(maps, path[i], '✓', 'visited', 3);
+    if (visitedIds.includes(s.id)) addMarker(maps, path[i], '✓', 'completed', 3);
     else if (s.id === activeId) addMarker(maps, path[i], s.label, 'active', 4);
-    else addMarker(maps, path[i], s.label, 'default', 2);
+    else addMarker(maps, path[i], s.label, activeId ? 'pending' : 'default', 2);
   });
   // 내 위치로 지도를 옮기지 않는다: 카카오 타일 요청으로 이용자 위치가 드러나지 않게 한다.
   if (user) addMarker(maps, new maps.LatLng(user.lat, user.lng), '', 'user', 5);

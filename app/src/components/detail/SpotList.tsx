@@ -65,6 +65,6 @@ const styles = StyleSheet.create({
   meta: { ...type.caption, marginTop: 3 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginTop: 4 },
   leg: { ...type.caption, fontSize: 11.5, color: colors.textMuted },
-  rating: { fontSize: 12, fontWeight: '800', color: colors.text },
+  rating: { fontSize: 12, fontWeight: '800', color: colors.brand },
   ratingSub: { fontWeight: '600', color: colors.textMuted },
 });

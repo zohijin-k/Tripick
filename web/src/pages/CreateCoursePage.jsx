@@ -2,6 +2,7 @@ import { ArrowLeft, Check, Loader2, MapPin, Bookmark, Search, X } from 'lucide-r
 import { useId, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useJeonjuSpots } from '../hooks/useJeonjuSpots';
+import CoursePhotoPicker from '../components/CoursePhotoPicker';
 import { buildUserCourse } from '../utils/courseBuilder';
 import { saveUserCourse } from '../utils/courseStorage';
 import { formatRouteDistance } from '../utils/geo';
@@ -16,6 +17,8 @@ function CreateCoursePage() {
   const [theme, setTheme] = useState('');
   const [selectedSpots, setSelectedSpots] = useState([]);
   const [filter, setFilter] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState('');
   const { spots, loading, source } = useJeonjuSpots();
   const titleId = useId();
@@ -44,7 +47,7 @@ function CreateCoursePage() {
       : selectedSpots.length < MIN_SPOTS
         ? `장소를 ${MIN_SPOTS - selectedSpots.length}곳 더 선택해 주세요`
         : '';
-  const isValid = !hint;
+  const isValid = !hint && !photoBusy;
 
   const handleSave = (event) => {
     event.preventDefault();
@@ -54,6 +57,7 @@ function CreateCoursePage() {
       title: trimmedTitle,
       theme,
       spots: selectedSpots,
+      imageUrl: photo ?? undefined,
     });
     if (!saveUserCourse(course)) {
       setError('브라우저 저장 공간에 코스를 저장하지 못했어요. 비공개 모드인지 확인해 주세요.');
@@ -206,6 +210,16 @@ function CreateCoursePage() {
               </div>
             </>
           )}
+        </div>
+
+        <div className="form-group">
+          <CoursePhotoPicker
+            course={{ isUserCreated: true, theme, spots: selectedSpots }}
+            photo={photo}
+            onChange={setPhoto}
+            busy={photoBusy}
+            setBusy={setPhotoBusy}
+          />
         </div>
 
         <div className="sticky-action">

@@ -94,7 +94,7 @@ export function ReviewModal({ visible, courseTitle, onClose, onSubmit }: Props) 
                   <Ionicons
                     name={n <= rating ? 'star' : 'star-outline'}
                     size={34}
-                    color={n <= rating ? colors.text : colors.textMuted}
+                    color={n <= rating ? colors.brand : colors.textMuted}
                   />
                 </PressableScale>
               ))}

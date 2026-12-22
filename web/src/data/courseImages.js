@@ -25,12 +25,27 @@ const TITLE_FALLBACKS = [
   ['가맥', SEED_COURSE_IMAGES['jeonju-gamek-tour']],
 ];
 
-/** @returns {string|undefined} 코스 대표 사진: 코스 자체 사진 → 시드 매핑 → 제목 키워드 → 장소 사진 */
+const THEME_IMAGES = {
+  야경: SEED_COURSE_IMAGES['jeonju-night-walk'],
+  자연: SEED_COURSE_IMAGES['deokjin-lake'],
+  감성: SEED_COURSE_IMAGES['gaekridan-cafe'],
+  카페: SEED_COURSE_IMAGES['gaekridan-cafe'],
+  예술: SEED_COURSE_IMAGES['seohak-art'],
+  로컬: SEED_COURSE_IMAGES['seohak-art'],
+  역사: SEED_COURSE_IMAGES['hanok-bypass'],
+  시장: SEED_COURSE_IMAGES['nambu-market-youth'],
+  음식: SEED_COURSE_IMAGES['nambu-market-youth'],
+  먹거리: SEED_COURSE_IMAGES['nambu-market-youth'],
+};
+
+/** 직접 고른 사진과 코스에 포함된 장소 사진을 우선한다. */
 export function courseImageFor(course) {
-  if (course?.imageUrl) return course.imageUrl;
+  if (course?.imageUrl && !course.imageUrl.startsWith('data:image/svg+xml')) return course.imageUrl;
   if (SEED_COURSE_IMAGES[course?.id]) return SEED_COURSE_IMAGES[course.id];
-  const title = course?.title ?? '';
-  const byTitle = TITLE_FALLBACKS.find(([keyword]) => title.includes(keyword));
-  if (byTitle) return byTitle[1];
-  return course?.spots?.find((spot) => spot?.imageUrl)?.imageUrl;
+  const photo = course?.spots?.find((spot) => spot?.imageUrl)?.imageUrl;
+  if (photo) return photo;
+  const theme = course?.spots?.length ? THEME_IMAGES[course.theme] : undefined;
+  if (theme && (course?.isUserCreated || course?.id?.startsWith('smart-'))) return theme;
+  const byTitle = TITLE_FALLBACKS.find(([keyword]) => course?.title?.includes(keyword));
+  return byTitle?.[1] || theme;
 }

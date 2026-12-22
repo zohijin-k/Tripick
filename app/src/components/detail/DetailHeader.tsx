@@ -18,7 +18,7 @@ export function DetailHeader({ course, onBack }: { course: Course; onBack: () =>
     <CourseCover course={course} style={styles.container}>
       <LinearGradient
         colors={['#00000099', '#00000000', '#000000eb']}
-        locations={[0, 0.4, 1]}
+        locations={[0, 0.29, 1]}
         style={[styles.inner, { paddingTop: insets.top + space.sm }]}
       >
         <View style={styles.back}>
@@ -43,7 +43,7 @@ export function DetailHeader({ course, onBack }: { course: Course; onBack: () =>
               dark
               items={[
                 { label: '수행자', value: `${course.performers}명` },
-                { label: '평균 평점', value: `★ ${formatAverageRating(course)}` },
+                { label: '평균 평점', value: `★ ${formatAverageRating(course)}`, color: colors.brandOnDark },
                 { label: '완주율', value: formatCompletionRate(course) },
               ]}
             />
@@ -55,12 +55,12 @@ export function DetailHeader({ course, onBack }: { course: Course; onBack: () =>
 }
 
 const styles = StyleSheet.create({
-  container: { minHeight: 300, borderBottomLeftRadius: 34, borderBottomRightRadius: 34 },
+  container: { minHeight: 244, borderBottomLeftRadius: 34, borderBottomRightRadius: 34 },
   back: { alignSelf: 'flex-start' },
-  inner: { flexGrow: 1, paddingHorizontal: space.xl, paddingBottom: space.xl, justifyContent: 'space-between' },
-  content: { paddingTop: 84, paddingBottom: space.lg },
-  badges: { flexDirection: 'row', gap: 6, marginBottom: space.sm + 2 },
+  inner: { flexGrow: 1, paddingHorizontal: space.xl, paddingBottom: space.lg, justifyContent: 'space-between' },
+  content: { paddingTop: space.xxl, paddingBottom: space.md },
+  badges: { flexDirection: 'row', gap: 6, marginBottom: 6 },
   title: { color: colors.textOnDark, fontSize: 26, fontWeight: '800', lineHeight: 33, letterSpacing: -0.6 },
   meta: { color: colors.textOnDarkMuted, fontSize: 14, fontWeight: '600', marginTop: 6 },
-  stats: { paddingVertical: space.md },
+  stats: { paddingVertical: 9 },
 });

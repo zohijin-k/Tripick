@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { Image, StyleSheet, View, type ImageSourcePropType, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { getCourseImage } from '../../data/courseImages';
+import { getCourseImage, LAKE_IMAGE, NIGHT_IMAGE } from '../../data/courseImages';
 import type { Course } from '../../types/course';
 
 // 팀 사진은 첫 화면을 오프라인에서도 볼 수 있도록 앱에 포함한다.
 const bundled: Partial<Record<string, ImageSourcePropType>> = {
-  'jeonju-night-walk': require('../../../assets/night.jpg'),
-  'deokjin-lake': require('../../../assets/deokjin.jpg'),
+  [NIGHT_IMAGE]: require('../../../assets/night.jpg'),
+  [LAKE_IMAGE]: require('../../../assets/deokjin.jpg'),
 };
 
 export function CourseCover({
@@ -21,10 +21,13 @@ export function CourseCover({
   fallback?: React.ReactElement;
   style: StyleProp<ViewStyle>;
 }>) {
-  const uri = getCourseImage(course);
-  const local = !course.imageUrl && bundled[course.id];
-  const [failed, setFailed] = useState<string>();
-  const source = local || (uri && failed !== uri ? { uri } : null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const uri = getCourseImage(failed.length === 0 ? course : {
+    ...course,
+    imageUrl: course.imageUrl && !failed.includes(course.imageUrl) ? course.imageUrl : undefined,
+    spots: course.spots.filter((s) => !s.imageUrl || !failed.includes(s.imageUrl)),
+  });
+  const source = uri && !failed.includes(uri) ? bundled[uri] ?? { uri } : null;
   if (!source && fallback) return fallback;
   return (
     <View style={[styles.cover, style]}>
@@ -36,7 +39,9 @@ export function CourseCover({
       >
         <Ionicons name="trail-sign-outline" color="#ffffff99" size={36} />
       </LinearGradient>
-      {source && <Image source={source} style={styles.photo} resizeMode="cover" onError={() => setFailed(uri)} />}
+      {source && uri && (
+        <Image source={source} style={styles.photo} resizeMode="cover" onError={() => setFailed((prev) => [...prev, uri])} />
+      )}
       {children}
     </View>
   );

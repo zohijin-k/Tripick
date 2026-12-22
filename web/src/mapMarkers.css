@@ -1,0 +1,93 @@
+/* 웹과 앱 WebView에서 같은 핀을 사용한다. */
+:root {
+  --color-brand: #075B43;
+}
+
+.map-marker,
+.kakao-marker {
+  box-sizing: border-box;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--color-brand);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 800 12px/1 system-ui, sans-serif;
+  box-shadow: 0 1px 4px #1528194a;
+}
+
+/* 탐색 중에는 방문 번호, 수행 중에는 흰 점으로 표시한다. */
+.map-marker--pending,
+.kakao-marker--pending,
+.map-marker--active,
+.kakao-marker--active {
+  width: 18px;
+  height: 18px;
+  font-size: 0;
+}
+
+.map-marker--pending::after,
+.kakao-marker--pending::after,
+.map-marker--active::after,
+.kakao-marker--active::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: white;
+}
+
+.map-marker--active,
+.kakao-marker--active {
+  width: 28px;
+  height: 28px;
+  z-index: 4;
+  box-shadow: 0 0 0 3px #1c896744, 0 0 12px 4px #1c89679e;
+}
+
+.map-marker--active::after,
+.kakao-marker--active::after {
+  width: 7px;
+  height: 7px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-marker--active::before,
+  .kakao-marker--active::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    border: 1px solid #1c896780;
+    pointer-events: none;
+    animation: destination-pulse 2.6s ease-in-out infinite;
+  }
+}
+
+@keyframes destination-pulse {
+  0%, 100% { transform: scale(0.97); opacity: 0.8; }
+  55% { transform: scale(1.38); opacity: 0; }
+}
+
+.map-marker--completed,
+.kakao-marker--completed {
+  width: 21px;
+  height: 21px;
+  z-index: 3;
+  background: #727774;
+}
+
+.map-marker--user,
+.kakao-marker--user {
+  width: 22px;
+  height: 22px;
+  z-index: 5;
+  color: #141414;
+  border-color: #141414;
+  background: white;
+  box-shadow: 0 0 0 5px #0003;
+}

@@ -1,8 +1,9 @@
+@import './mapMarkers.css';
+
 /* ==========================================================================
    TRIPICK Web — design tokens
    ========================================================================== */
 :root {
-  --color-brand: #007F4E;
   --color-text: #141414;
   --color-text-muted: #646464;
   --color-border: #e4e4e4;
@@ -11,7 +12,7 @@
   --color-surface: #fff;
   --color-surface-muted: #f2f2f2;
   --color-track: #e8e8e8;
-  --color-completed: #646464;
+  --color-completed: #727774;
   --color-user: #fff;
   --color-map-bg-1: #fafafa;
   --color-map-bg-2: #eee;
@@ -1314,7 +1315,6 @@ ul {
 .review-item__score {
   font-size: var(--text-sm);
   font-weight: 700;
-  color: var(--color-text);
 }
 
 .review-item__date {
@@ -1338,9 +1338,15 @@ ul {
   color: var(--color-border-strong);
 }
 
-.star-icon--filled {
-  color: var(--color-text);
-  fill: var(--color-text);
+.rating-value,
+.star-icon--filled,
+.review-item__score {
+  color: var(--color-brand);
+}
+
+.star-icon--filled,
+.star-btn--filled svg {
+  fill: currentColor;
 }
 
 /* ==========================================================================
@@ -1484,8 +1490,8 @@ ul {
 
 .chip[aria-pressed='true'] {
   background: var(--color-surface-muted);
-  border-color: var(--color-text);
-  color: var(--color-text);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 .chip__hint {
@@ -1575,7 +1581,7 @@ ul {
 
 .spot-pick-item[aria-pressed='true'] {
   background: var(--color-surface-muted);
-  border-color: var(--color-text);
+  border-color: var(--color-brand);
 }
 
 .spot-pick-item__pin {
@@ -1586,7 +1592,7 @@ ul {
 .spot-pick-item[aria-pressed='true'] .spot-pick-item__pin,
 .spot-pick-item__check {
   flex-shrink: 0;
-  color: var(--color-text);
+  color: var(--color-brand);
 }
 
 .spot-pick-item__text {
@@ -1619,6 +1625,49 @@ ul {
   font-size: var(--text-xs);
   white-space: nowrap;
 }
+
+.course-photo {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+.course-photo__pick {
+  padding: 0;
+  border: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+}
+.course-photo__pick img {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 30vw, 180px);
+  object-fit: cover;
+}
+.course-photo__pick span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-weight: 700;
+}
+.course-photo__pick img + span {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  color: white;
+  background: #000a;
+  border-radius: var(--radius-pill);
+}
+.smart-result__card .course-photo__pick { border-radius: 0; }
+.smart-result__card .course-photo > :not(.course-photo__pick) { margin-inline: 16px; }
+.course-photo .link-button { justify-self: start; color: var(--color-brand); }
 
 /* Smart result */
 .smart-result__card {
@@ -1863,25 +1912,8 @@ ul {
   vector-effect: non-scaling-stroke;
 }
 
-.map-marker,
-.kakao-marker {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid #fff;
-  background: var(--color-text);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-xs);
-  font-weight: 800;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
 .map-marker {
   position: absolute;
-  z-index: 2;
   transform: translate(-50%, -50%);
   transition: transform var(--duration) var(--ease);
 }
@@ -1922,32 +1954,6 @@ ul {
   border-top-color: var(--color-text);
 }
 
-.map-marker--active,
-.kakao-marker--active {
-  width: 32px;
-  height: 32px;
-  z-index: 4;
-  background: var(--color-brand);
-  box-shadow: 0 0 0 5px rgba(0, 0, 0, 0.24), 0 2px 10px rgba(0, 0, 0, 0.45);
-}
-
-.map-marker--completed,
-.kakao-marker--completed {
-  z-index: 3;
-  background: var(--color-completed);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.map-marker--user,
-.kakao-marker--user {
-  color: var(--color-text);
-  width: 22px;
-  height: 22px;
-  z-index: 5;
-  background: var(--color-user);
-  box-shadow: 0 0 0 5px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
 .course-map__legend {
   display: flex;
   flex-wrap: wrap;
@@ -1975,11 +1981,12 @@ ul {
 }
 
 .map-legend-dot--default {
-  background: var(--color-text);
+  background: var(--color-brand);
 }
 
 .map-legend-dot--active {
   background: var(--color-brand);
+  box-shadow: 0 0 0 3px #075b4333;
 }
 
 .map-legend-dot--completed {
@@ -2310,11 +2317,7 @@ ul {
 }
 
 .star-btn--filled {
-  color: var(--color-text);
-}
-
-.star-btn--filled svg {
-  fill: var(--color-text);
+  color: var(--color-brand);
 }
 
 .star-label {
@@ -2384,13 +2387,13 @@ ul {
   font-size: 14px;
 }
 .auto-options .chip[aria-pressed='true'] {
-  border-color: var(--color-text);
-  color: var(--color-text);
-  box-shadow: inset 0 0 0 .5px var(--color-text);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  box-shadow: inset 0 0 0 .5px var(--color-brand);
   background: var(--color-surface);
 }
 .auto-options .chip__hint { font-size: clamp(11px, 2.6vw, 13px); }
-.map-legend-dot--user, .map-marker--user, .kakao-marker--user { border: 2px solid var(--color-text); }
+.map-legend-dot--user { border: 2px solid var(--color-text); }
 html { scroll-padding-block: 90px 180px; }
 @media (min-width: 761px) {
   .bottom-nav__item { flex-direction: row; gap: 7px; font-size: 14px; min-height: 44px; }

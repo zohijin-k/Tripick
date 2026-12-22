@@ -41,7 +41,7 @@ function ReviewsCard({ reviews, avgRating }: { reviews: Review[]; avgRating: num
   return (
     <Card>
       <CardTitle
-        right={avgRating !== null ? <Badge label={`★ ${avgRating.toFixed(1)} · ${reviews.length}개`} tone="warning" /> : null}
+        right={avgRating !== null ? <Badge label={`★ ${avgRating.toFixed(1)} · ${reviews.length}개`} tone="brand" /> : null}
       >
         리뷰
       </CardTitle>

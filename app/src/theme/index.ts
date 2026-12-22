@@ -1,8 +1,10 @@
 import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
-// 화면의 유일한 유채색. 배경, 그림자와 유리 표면은 무채색으로 유지한다.
+// 주요 행동과 별점은 녹색으로 강조하고 일반 배경과 유리 표면은 무채색으로 유지한다.
 export const colors = {
-  brand: '#007F4E',
+  brand: '#075B43',
+  brandOnDark: '#8DE8B9',
+  mapVisited: '#727774',
   text: '#141414',
   textSecondary: '#454545',
   textMuted: '#646464',

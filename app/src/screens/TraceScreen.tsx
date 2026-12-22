@@ -175,7 +175,7 @@ function RatingPrompt({ name, onRate, onDismiss }: { name: string; onRate: (v: n
             accessibilityState={{ checked: hover === v }}
             hitSlop={{ top: 8, bottom: 8, left: 2, right: 2 }}
           >
-            <Ionicons name={v <= hover ? 'star' : 'star-outline'} size={30} color={v <= hover ? colors.text : colors.textMuted} />
+            <Ionicons name={v <= hover ? 'star' : 'star-outline'} size={30} color={v <= hover ? colors.brand : colors.textMuted} />
           </PressableScale>
         ))}
       </View>

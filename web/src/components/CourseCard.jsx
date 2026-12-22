@@ -7,10 +7,7 @@ import RouteGlyph from './RouteGlyph';
 function CourseCard({ course, rank }) {
   const verified = isVerifiedCourse(course);
   const [failedUrl, setFailedUrl] = useState(null);
-  // 예전 버전에서 저장한 장식용 SVG는 실제 장소 사진으로 대체한다.
-  const url = courseImageFor(
-    course.imageUrl?.startsWith('data:image/svg+xml') ? { ...course, imageUrl: undefined } : course,
-  );
+  const url = courseImageFor(course);
   const hasPhoto = url && url !== failedUrl;
   const departure = course.spots?.[0]?.name;
   return (
@@ -43,7 +40,7 @@ function CourseCard({ course, rank }) {
         <div className="course-card__metrics">
           <strong>TRIPICK {scoreOf(course).toFixed(1)}</strong>
           <span>완주율 {formatCompletionRate(course)}</span>
-          <span>★ {formatAverageRating(course)}</span>
+          <span className="rating-value">★ {formatAverageRating(course)}</span>
           <span>수행자 {course.performers}명</span>
         </div>
       )}

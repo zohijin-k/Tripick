@@ -7,7 +7,7 @@ import MapLegend, { describeRoute } from './MapLegend';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** 마커 스타일은 index.css의 .kakao-marker* 클래스(디자인 토큰)로 지정합니다. */
+/** 마커 스타일은 mapMarkers.css의 .kakao-marker* 클래스(디자인 토큰)로 지정합니다. */
 function markerHtml(label, variant) {
   const el = document.createElement('div');
   el.className = `kakao-marker kakao-marker--${variant}`;
@@ -123,10 +123,10 @@ function KakaoCourseMap({
     spotOverlaysRef.current = validSpotsRef.current.map((spot, i) => {
       const isCompleted = completed.includes(spot.id);
       const isActive = !isCompleted && spot.id === activeSpotId;
-      const variant = isCompleted ? 'completed' : isActive ? 'active' : 'default';
+      const variant = isCompleted ? 'completed' : isActive ? 'active' : activeSpotId ? 'pending' : 'default';
       const overlay = new kakao.maps.CustomOverlay({
         position: new kakao.maps.LatLng(Number(spot.lat), Number(spot.lng)),
-        content: markerHtml(i + 1, variant),
+        content: markerHtml(isCompleted ? '✓' : i + 1, variant),
         yAnchor: 0.5,
         xAnchor: 0.5,
         zIndex: isActive ? 4 : isCompleted ? 3 : 2,

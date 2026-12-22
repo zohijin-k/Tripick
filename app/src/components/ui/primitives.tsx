@@ -104,7 +104,7 @@ export function Skeleton({ height, style }: { height: number; style?: StyleProp<
 export function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
   const filled = Math.round(Math.max(0, Math.min(5, rating)));
   return (
-    <Text style={{ fontSize: size, color: colors.text, letterSpacing: 1.5 }} accessibilityLabel={`별점 ${filled}점`}>
+    <Text style={{ fontSize: size, color: colors.brand, letterSpacing: 1.5 }} accessibilityLabel={`별점 ${filled}점`}>
       {'★'.repeat(filled)}
       <Text style={{ color: colors.borderStrong }}>{'★'.repeat(5 - filled)}</Text>
     </Text>

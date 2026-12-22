@@ -1,5 +1,6 @@
 import { ArrowLeft, Footprints, MapPinned, Route, ShieldCheck, Sparkles, Star, Users } from 'lucide-react';
-import { useMemo } from 'react';
+import { courseImageFor } from '../data/courseImages';
+import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import MapWrapper from '../components/MapWrapper';
 import NotFound from '../components/NotFound';
@@ -57,6 +58,7 @@ function TrustItem({ item }) {
 }
 
 function CourseDetailPage() {
+  const [failedCover, setFailedCover] = useState(null);
   const { courseId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -68,6 +70,7 @@ function CourseDetailPage() {
   // 직접 링크로 들어온 서버 코스는 목록을 받는 동안 기다립니다.
   if (!course) return status === 'loading' ? <PageFallback /> : <NotFound />;
 
+  const cover = courseImageFor(course);
   const verified = isVerifiedCourse(course);
   // 집계 평균(수행자 수만큼의 평가로 간주)에 이 기기의 리뷰를 가중 병합 — 리뷰 1개가 평균을 덮어쓰지 않습니다.
   const mergedRating =
@@ -85,8 +88,8 @@ function CourseDetailPage() {
   return (
     <div className="page page--detail">
       <div className="detail-hero">
-        {course.imageUrl && !course.imageUrl.startsWith('data:image/svg+xml') ? (
-          <img className="detail-hero__img" src={course.imageUrl} alt="" decoding="async" />
+        {cover && cover !== failedCover ? (
+          <img className="detail-hero__img" src={cover} onError={() => setFailedCover(cover)} alt="" decoding="async" />
         ) : null}
         <button
           type="button"
@@ -126,7 +129,7 @@ function CourseDetailPage() {
             </div>
           </div>
           <div className="info-chip">
-            <Star size={18} aria-hidden="true" />
+            <Star className="star-icon star-icon--filled" size={18} aria-hidden="true" />
             <div>
               <span>평균 만족도</span>
               <strong>

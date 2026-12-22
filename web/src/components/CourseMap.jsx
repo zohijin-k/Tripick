@@ -101,10 +101,11 @@ function CourseMap({ spots = [], activeSpotId = null, completedSpotIds = [], use
           let cls = 'map-marker';
           if (isCompleted) cls += ' map-marker--completed';
           else if (isActive) cls += ' map-marker--active';
+          else if (activeSpotId) cls += ' map-marker--pending';
 
           return (
             <div key={spot.id} className={cls} style={{ left: `${pos.x}%`, top: `${pos.y}%` }} aria-hidden="true">
-              {i + 1}
+              {isCompleted ? '✓' : i + 1}
               <div className="map-marker__tooltip">{spot.name}</div>
             </div>
           );

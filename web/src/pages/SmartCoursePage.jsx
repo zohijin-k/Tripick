@@ -20,6 +20,7 @@ import { useId, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import MapWrapper from '../components/MapWrapper';
 import { useJeonjuSpots } from '../hooks/useJeonjuSpots';
+import CoursePhotoPicker from '../components/CoursePhotoPicker';
 import { buildUserCourse } from '../utils/courseBuilder';
 import { saveUserCourse } from '../utils/courseStorage';
 import { generateRecommendationReasons } from '../utils/recommendation';
@@ -106,6 +107,8 @@ function SmartCoursePage() {
   const [transport, setTransport] = useState('');
   const [result, setResult] = useState(null); // { course, plan }
   const [customTitle, setCustomTitle] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState('');
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1_000_000));
 
@@ -152,6 +155,7 @@ function SmartCoursePage() {
   const handleBack = () => {
     if (course) {
       setResult(null);
+      setPhoto(null);
       setError('');
       window.scrollTo(0, 0);
     } else if (location.key === 'default') navigate('/');
@@ -159,8 +163,8 @@ function SmartCoursePage() {
   };
 
   const handleSave = () => {
-    if (!result || !title.trim()) return;
-    if (!saveUserCourse({ ...result.course, title: title.trim() })) {
+    if (photoBusy || !result || !title.trim()) return;
+    if (!saveUserCourse({ ...result.course, title: title.trim(), imageUrl: photo ?? result.course.imageUrl })) {
       setError('브라우저 저장 공간에 코스를 저장하지 못했어요. 비공개 모드인지 확인해 주세요.');
       return;
     }
@@ -173,6 +177,7 @@ function SmartCoursePage() {
         <button
           type="button"
           className="icon-button"
+          disabled={photoBusy}
           onClick={handleBack}
           aria-label={course ? '조건 다시 고르기' : '뒤로 가기'}
         >
@@ -241,6 +246,13 @@ function SmartCoursePage() {
       ) : (
         <div className="smart-result" aria-live="polite">
           <article className="smart-result__card">
+            <CoursePhotoPicker
+              course={course}
+              photo={photo}
+              onChange={setPhoto}
+              busy={photoBusy}
+              setBusy={setPhotoBusy}
+            />
             <div className="smart-result__body">
               <div className="badge-row">
                 <span className="pill pill--brand">{course.theme}</span>
@@ -323,11 +335,11 @@ function SmartCoursePage() {
                 {error}
               </p>
             )}
-            <button type="button" className="btn btn--ghost" onClick={handleRegenerate}>
+            <button type="button" className="btn btn--ghost" disabled={photoBusy} onClick={handleRegenerate}>
               <RefreshCw size={16} aria-hidden="true" />
               다시 추천
             </button>
-            <button type="button" className="btn btn--primary" onClick={handleSave} disabled={!title.trim()}>
+            <button type="button" className="btn btn--primary" onClick={handleSave} disabled={photoBusy || !title.trim()}>
               <Bookmark size={18} aria-hidden="true" />
               {!title.trim() ? '이름을 입력해 주세요' : error ? '다시 저장하기' : '내 코스에 저장'}
             </button>

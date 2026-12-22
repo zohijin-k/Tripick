@@ -19,12 +19,12 @@ interface Props {
   live?: boolean;
 }
 
-const MARKER = 28;
+const MAX_MARKER = 28;
 const NO_IDS: string[] = [];
 
 /**
  * 코스 경로 지도. 카카오맵을 띄우고, 불러오는 동안이나 실패했을 때는 좌표만으로 그린 도식을 보여 준다.
- * 도식은 축척을 유지해 실제 동선 모양을 보여 주고, 방문한 구간은 초록으로 칠한다.
+ * 도식에서도 다음 목적지는 큰 핀으로, 방문한 지점은 체크로 구분한다.
  */
 export function CourseMapPreview({
   spots,
@@ -43,7 +43,7 @@ export function CourseMapPreview({
   const showDiagram = !useMap || mapStatus !== 'ready';
   const visited = useMemo(() => new Set(visitedSpotIds), [visitedSpotIds]);
   const projection = useMemo(
-    () => projectToFrame(spots, width, height, MARKER, userLocation),
+    () => projectToFrame(spots, width, height, MAX_MARKER, userLocation),
     [spots, width, height, userLocation],
   );
   const geoCount = spots.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng)).length;
@@ -114,17 +114,23 @@ export function CourseMapPreview({
         {projection.points.map((p) => {
           const isVisited = visited.has(p.id);
           const isActive = !isVisited && p.id === activeSpotId;
+          const size = isVisited ? 21 : isActive ? MAX_MARKER : activeSpotId ? 18 : 24;
           return (
             <View
               key={p.id}
               style={[
                 styles.marker,
-                { left: p.x - MARKER / 2, top: p.y - MARKER / 2 },
+                { width: size, height: size, left: p.x - size / 2, top: p.y - size / 2 },
                 isVisited && styles.markerVisited,
                 isActive && styles.markerActive,
               ]}
             >
-              <Text style={[styles.markerText, isActive && { color: colors.brand }]}>{isVisited ? '✓' : p.index + 1}</Text>
+              {isActive && <View style={styles.markerHalo} />}
+              {activeSpotId && !isVisited ? (
+                <View style={[styles.dot, isActive && styles.dotActive]} />
+              ) : (
+                <Text style={styles.markerText}>{isVisited ? '✓' : p.index + 1}</Text>
+              )}
             </View>
           );
         })}
@@ -149,8 +155,8 @@ export function CourseMapPreview({
       <View style={styles.header}>
         <Text style={styles.title} accessibilityRole="header">코스 경로</Text>
         <View style={styles.legend}>
-          {visited.size > 0 && <LegendDot color={colors.textSecondary} label="방문" />}
-          {activeSpotId && <LegendDot color={colors.brand} label="다음" outline />}
+          {visited.size > 0 && <LegendDot color={colors.mapVisited} label="방문" />}
+          {activeSpotId && <LegendDot color={colors.brand} label="다음" />}
           {userLocation && <LegendDot color={colors.text} label="내 위치" outline />}
           {!activeSpotId && visited.size === 0 && !userLocation && (
             <Text style={styles.count}>{geoCount}개 지점</Text>
@@ -217,21 +223,22 @@ const styles = StyleSheet.create({
 
   marker: {
     position: 'absolute',
-    width: MARKER,
-    height: MARKER,
-    borderRadius: MARKER / 2,
-    backgroundColor: colors.text,
-    borderWidth: 2.5,
+    borderRadius: MAX_MARKER / 2,
+    backgroundColor: colors.brand,
+    borderWidth: 2,
     borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.card,
   },
-  markerVisited: { backgroundColor: colors.textSecondary },
-  markerActive: { backgroundColor: colors.surface, borderColor: colors.brand, transform: [{ scale: 1.15 }] },
+  markerVisited: { backgroundColor: colors.mapVisited, zIndex: 1 },
+  markerActive: { zIndex: 2, shadowColor: colors.brand, shadowRadius: 8, shadowOpacity: 0.6 },
+  markerHalo: { position: 'absolute', width: 34, height: 34, borderWidth: 3, borderColor: colors.brand + '44', borderRadius: 17 },
+  dot: { width: 5, height: 5, borderRadius: 4, backgroundColor: colors.surface },
+  dotActive: { width: 7, height: 7 },
   markerText: { color: colors.textOnDark, fontSize: 12, fontWeight: '800' },
 
-  userWrap: { position: 'absolute', width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
+  userWrap: { position: 'absolute', zIndex: 3, width: 18, height: 18, alignItems: 'center', justifyContent: 'center' },
   userHalo: { position: 'absolute', width: 18, height: 18, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.20)' },
   userDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.text },
 

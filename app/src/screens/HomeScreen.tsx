@@ -131,7 +131,7 @@ function CourseCard({
         <View style={styles.stats}>
           <Text style={styles.statScore}>TRIPICK {score}</Text>
           <Text style={styles.stat}>완주율 {formatCompletionRate(course)}</Text>
-          <Text style={styles.stat}>★ {formatAverageRating(course)}</Text>
+          <Text style={[styles.stat, { color: colors.brand }]}>★ {formatAverageRating(course)}</Text>
           <Text style={styles.stat}>수행자 {course.performers}명</Text>
         </View>
       )}

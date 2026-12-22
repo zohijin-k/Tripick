@@ -35,7 +35,17 @@ describe('서버 코스 변환', () => {
     expect(normalizeServerCourse(serverCourse({ spots: [{ id: 'a' }] }))).toBeNull();
   });
 
-  test('사진 매칭: 코스 사진 → id → 제목 키워드 → 장소 사진', () => {
+  test('사용자 코스는 직접 선택한 사진, 장소 사진, 테마 사진 순서로 표시한다', () => {
+    const course = { id: 'user-1', isUserCreated: true, theme: '야경', title: '덕진공원', spots: [{ name: '한벽당' }] };
+    expect(courseImageFor(course)).toBe('/night.jpg');
+    const withSpot = { ...course, spots: [{ name: '한벽당', imageUrl: '/spot.jpg' }] };
+    expect(courseImageFor(withSpot)).toBe('/spot.jpg');
+    expect(courseImageFor({ ...withSpot, imageUrl: '/mine.jpg' })).toBe('/mine.jpg');
+    expect(courseImageFor({ ...withSpot, imageUrl: 'data:image/svg+xml,old' })).toBe('/spot.jpg');
+    expect(courseImageFor({ theme: '야경', spots: [] })).toBeUndefined();
+  });
+
+  test('사진 없는 시드와 기존 코스의 대표 사진을 찾는다', () => {
     expect(courseImageFor({ id: 'any', imageUrl: '/mine.jpg' })).toBe('/mine.jpg');
     expect(courseImageFor({ id: 'jeonju-night-walk' })).toBe('/night.jpg');
     expect(courseImageFor({ id: 'smart-1', title: '나만의 가맥 투어' })).toContain('3537099');

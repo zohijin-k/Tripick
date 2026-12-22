@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  ImageBackground,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -32,6 +31,7 @@ import { Badge, Card, StatRow } from '../components/ui/primitives';
 import { BottomBar, Button } from '../components/ui/Button';
 import { ChoiceGroup } from '../components/ui/ChoiceGroup';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { CourseCover } from '../components/ui/CourseCover';
 import { CourseMapPreview } from '../components/map/CourseMapPreview';
 import { colors, hitSlop, radius, space, type } from '../theme';
 
@@ -129,43 +129,37 @@ function PreviewCard({
   course,
   coverImage,
   onPickImage,
+  onResetImage,
   onTitleChange,
   onRemoveSpot,
 }: {
   course: Course;
   coverImage: string | null;
   onPickImage: () => void;
+  onResetImage: () => void;
   onTitleChange: (title: string) => void;
   onRemoveSpot: (spotId: string) => void;
 }) {
   const est = estimateRoute(course.spots, (course.transport ?? '도보') as TransportOption);
   return (
     <Card style={styles.previewCard}>
-      {coverImage && (
-        <Pressable onPress={onPickImage} accessibilityRole="button" accessibilityLabel="대표 사진 변경">
-          <ImageBackground source={{ uri: coverImage }} style={styles.cover} imageStyle={styles.coverImage}>
-            <View style={styles.coverEdit}>
-              <Text style={styles.coverEditText}>사진 변경</Text>
-            </View>
-          </ImageBackground>
-        </Pressable>
-      )}
-
+      <Pressable onPress={onPickImage} accessibilityRole="button" accessibilityLabel="대표 사진 변경">
+        <CourseCover course={{ ...course, imageUrl: coverImage ?? undefined }} style={styles.cover}>
+          <View style={styles.coverEdit}>
+            <Ionicons name="camera-outline" size={16} color={colors.textOnDark} />
+            <Text style={styles.coverEditText}>사진 변경</Text>
+          </View>
+        </CourseCover>
+      </Pressable>
       <View style={styles.previewBody}>
         <View style={styles.previewHeader}>
-          <View>
-            <Badge label={course.theme} tone="neutral" />
-          </View>
-          {!coverImage && (
-            <Pressable
-              onPress={onPickImage}
-              accessibilityRole="button"
-              accessibilityLabel="대표 사진 추가하기"
-              style={styles.addPhoto}
-            >
-              <Ionicons name="camera-outline" size={17} color={colors.textSecondary} />
-              <Text style={type.caption}>사진 추가</Text>
+          <View><Badge label={course.theme} tone="neutral" /></View>
+          {coverImage ? (
+            <Pressable onPress={onResetImage} accessibilityRole="button" hitSlop={hitSlop}>
+              <Text style={[type.caption, { color: colors.brand }]}>자동 사진으로 되돌리기</Text>
             </Pressable>
+          ) : (
+            <Text style={type.caption}>{course.spots.some((s) => s.imageUrl) ? '장소 사진' : '테마 사진'} · 자동 선택</Text>
           )}
         </View>
         <TextInput
@@ -265,8 +259,9 @@ export function SmartCourseScreen() {
   const [isAddingHiddenSpot, setIsAddingHiddenSpot] = useState(false);
 
   const edited =
-    !!generatedCourse && (generatedCourse.title !== initialTitle.current || generatedCourse.spots.some((s) => s.isHidden));
-  const { save, saving, failed } = useFormSave(edited || !!coverImage || !!hiddenSpotName.trim());
+    !!generatedCourse &&
+    (!!coverImage || generatedCourse.title !== initialTitle.current || generatedCourse.spots.some((s) => s.isHidden));
+  const { save, saving, failed } = useFormSave(edited || !!hiddenSpotName.trim());
   const { spots: tourSpots, loading: spotsLoading, source: spotsSource } = useTourSpots();
 
   useEffect(() => {
@@ -293,7 +288,7 @@ export function SmartCourseScreen() {
 
   const confirmReset = (proceed: () => void) => {
     if (!edited) return proceed();
-    Alert.alert('코스를 다시 만들까요?', '수정한 코스 이름과 직접 추가한 장소가 초기화돼요.', [
+    Alert.alert('코스를 다시 만들까요?', '코스 이름, 대표 사진과 직접 추가한 장소가 초기화돼요.', [
       { text: '계속 편집', style: 'cancel' },
       { text: '다시 만들기', onPress: proceed },
     ]);
@@ -308,6 +303,7 @@ export function SmartCourseScreen() {
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setCoverImage(null);
     initialTitle.current = course.title;
     setGeneratedCourse(course);
     if (generatedCourse) scrollRef.current?.scrollTo({ y: previewY.current });
@@ -315,13 +311,17 @@ export function SmartCourseScreen() {
 
   const handlePickImage = useCallback(async () => {
     // 시스템 사진 선택기는 고른 사진만 앱에 넘겨주므로 저장공간·사진 권한이 필요 없다
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [16, 9],
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets[0]) setCoverImage(result.assets[0].uri);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [16, 9],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]) setCoverImage(result.assets[0].uri);
+    } catch {
+      Alert.alert('사진을 불러오지 못했어요', '다른 사진을 선택해 주세요.');
+    }
   }, []);
 
   const select =
@@ -330,6 +330,7 @@ export function SmartCourseScreen() {
       confirmReset(() => {
         setter(value);
         previewY.current = 0;
+        setCoverImage(null);
         setGeneratedCourse(null); // 조건이 바뀌면 미리보기 초기화
       });
 
@@ -487,6 +488,7 @@ export function SmartCourseScreen() {
                 course={generatedCourse}
                 coverImage={coverImage}
                 onPickImage={handlePickImage}
+                onResetImage={() => setCoverImage(null)}
                 onTitleChange={(title) => setGeneratedCourse((prev) => (prev ? { ...prev, title } : prev))}
                 onRemoveSpot={handleRemoveHiddenSpot}
               />
@@ -569,10 +571,12 @@ const styles = StyleSheet.create({
   generateBtn: { marginTop: space.xs, marginBottom: space.md },
 
   previewCard: { padding: 0, overflow: 'hidden' },
-  cover: { height: 168, justifyContent: 'flex-end', alignItems: 'flex-end' },
-  coverImage: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
+  cover: { height: 116, justifyContent: 'flex-end', alignItems: 'flex-end' },
   coverEdit: {
-    backgroundColor: colors.scrim,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    backgroundColor: 'rgba(0,0,0,0.64)',
     borderRadius: radius.pill,
     paddingHorizontal: space.md,
     paddingVertical: 6,
@@ -580,7 +584,6 @@ const styles = StyleSheet.create({
   },
   coverEditText: { color: colors.textOnDark, fontSize: 12, fontWeight: '700' },
   previewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
-  addPhoto: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, paddingHorizontal: space.xs },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm },
   previewBody: { padding: space.lg, paddingTop: space.xs, paddingBottom: space.md },
   titleInput: {

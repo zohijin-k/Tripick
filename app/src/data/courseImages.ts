@@ -45,18 +45,32 @@ const TITLE_FALLBACKS: Array<[keyword: string, url: string]> = [
   ['가맥', SEED_COURSE_IMAGES['jeonju-gamek-tour']],
 ];
 
-/**
- * 코스의 대표 사진 URL을 구한다.
- * 우선순위: 유저 선택 사진 → 시드 매핑 → 제목 키워드 → 스팟의 TourAPI 사진.
- * 전부 없으면 undefined (→ 컬러 fallback 헤더).
- */
+const THEME_IMAGES: Record<string, string> = {
+  야경: SEED_COURSE_IMAGES['jeonju-night-walk'],
+  자연: SEED_COURSE_IMAGES['deokjin-lake'],
+  감성: SEED_COURSE_IMAGES['gaekridan-cafe'],
+  카페: SEED_COURSE_IMAGES['gaekridan-cafe'],
+  예술: SEED_COURSE_IMAGES['seohak-art'],
+  로컬: SEED_COURSE_IMAGES['seohak-art'],
+  역사: SEED_COURSE_IMAGES['hanok-bypass'],
+  시장: SEED_COURSE_IMAGES['nambu-market-youth'],
+  음식: SEED_COURSE_IMAGES['nambu-market-youth'],
+  먹거리: SEED_COURSE_IMAGES['nambu-market-youth'],
+};
+
+export const NIGHT_IMAGE = SEED_COURSE_IMAGES['jeonju-night-walk'];
+export const LAKE_IMAGE = SEED_COURSE_IMAGES['deokjin-lake'];
+
+/** 직접 고른 표지를 우선하고, 사용자 코스는 제목이 바뀌어도 같은 장소 사진을 유지한다. */
 export function getCourseImage(
-  course: Pick<Course, 'id' | 'title'> & { imageUrl?: string; spots?: Spot[] },
+  course: Pick<Course, 'id' | 'title'> & { theme?: string; imageUrl?: string; spots?: Spot[] },
 ): string | undefined {
   if (course.imageUrl) return course.imageUrl;
   if (SEED_COURSE_IMAGES[course.id]) return SEED_COURSE_IMAGES[course.id];
-  const hit = TITLE_FALLBACKS.find(([keyword]) => course.title.includes(keyword));
-  if (hit) return hit[1];
-  // 유저 스마트 코스: 대표 사진을 안 골랐어도 스팟(TourAPI) 사진으로 헤더를 채운다
-  return course.spots?.find((spot) => spot.imageUrl)?.imageUrl;
+  const photo = course.spots?.find((spot) => spot.imageUrl)?.imageUrl;
+  if (photo) return photo;
+  const theme = course.spots?.length && course.theme ? THEME_IMAGES[course.theme] : undefined;
+  if (theme && course.id.startsWith('smart-')) return theme;
+  const byTitle = TITLE_FALLBACKS.find(([keyword]) => course.title.includes(keyword));
+  return byTitle?.[1] || theme;
 }
