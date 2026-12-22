@@ -25,37 +25,13 @@
 
 ## 화면
 
-### 안드로이드 앱 · 카카오맵 코스 지도 (1.0.3)
+| 코스 둘러보기 | 코스 상세 | 내 코스에 저장 |
+|:---:|:---:|:---:|
+| ![완주율과 별점이 표시된 전주 여행 코스 랭킹](docs/screenshots/app-preview-home.png) | ![카카오맵에 표시된 전주 야경 산책로의 다섯 방문 지점과 경로](docs/screenshots/app-preview-detail.png) | ![자동으로 고른 대표 사진과 코스 이름을 변경하고 저장하는 화면](docs/screenshots/app-preview-save.png) |
 
-<img src="docs/screenshots/app-kakao-map.png" alt="안드로이드 앱의 전주 야경 산책로 상세 화면. 카카오맵 위에 5개 지점의 번호와 경로가 표시된다" width="300" />
+예시 데이터로 구성한 모바일 앱 미리보기입니다. React Native Web에서 캡처해 실제 기기와 글꼴이나 유리 효과가 조금 다를 수 있습니다.
 
-실제 안드로이드 기기에서 캡처한 화면입니다. 코스 상세의 경로를 카카오맵 위에 표시하고, 지도를 불러오지 못하면 좌표로 그린 경로 도식을 대신 보여 줍니다.
-
-### 모바일 앱 미리보기
-
-예시 데이터로 구성한 개발 버전을 React Native Web에서 캡처했습니다. 실제 기기에서는 글꼴과 유리 효과가 다르게 보일 수 있습니다.
-
-| 사진으로 코스 둘러보기 | 코스 상세 | 내 코스에 저장 |
-|---|---|---|
-| ![전주 여행 코스 사진 카드](docs/screenshots/app-preview-home.png) | ![전주 야경 산책로의 지표와 경로](docs/screenshots/app-preview-detail.png) | ![자동 생성한 코스의 이름 편집과 저장](docs/screenshots/app-preview-save.png) |
-
-<details>
-<summary>웹 화면 보기</summary>
-
-| 검증 랭킹 TOP 5 (예시 데이터) | 미식 시드 코스 상세 | 코스 수행 (GPS 체크인) | 자동 코스 생성 (TourAPI 관광지) |
-|---|---|---|---|
-| ![웹 홈](docs/screenshots/web-home.png) | ![웹 코스 상세](docs/screenshots/web-detail.png) | ![웹 코스 수행](docs/screenshots/web-trace.png) | ![웹 자동 생성](docs/screenshots/web-smart.png) |
-
-</details>
-
-<details>
-<summary>원스토어 배포 버전의 안드로이드 화면 보기</summary>
-
-| 홈 | 코스 상세 | 코스 수행 |
-|---|---|---|
-| ![배포 버전 홈](docs/screenshots/home.png) | ![배포 버전 코스 상세](docs/screenshots/detail.png) | ![배포 버전 코스 수행](docs/screenshots/trace.png) |
-
-</details>
+[안드로이드 실기기와 웹 화면 더 보기](docs/screenshots/)
 
 ## 핵심 기능
 
