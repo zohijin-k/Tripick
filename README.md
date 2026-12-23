@@ -101,7 +101,7 @@ tripick/
 
 ### 서버의 코스 평가 코드
 
-[코스 서비스](backend/src/courses/courses.service.ts)에서 사용자별 기록을 모은 뒤 [리뷰 가중치](backend/src/courses/scoring/reviews.ts)와 [랭킹 점수](backend/src/courses/scoring/ranking.ts)를 계산합니다. [거리 계산](backend/src/courses/scoring/distance.ts)은 주변 검색, 체크인 검증, 분산 보너스 판정에서 공유합니다. 경계값은 [점수 테스트](backend/test/course-scoring.test.mjs)에서 DB 없이 확인할 수 있습니다.
+[코스 서비스](backend/src/courses/courses.service.ts)가 DB에서 기록을 읽고 [코스 요약](backend/src/courses/course-summary.ts)이 제작자와 체험 방문을 제외해 목록과 상세 화면에 같은 지표를 반환합니다. 이때 [리뷰 가중치](backend/src/courses/scoring/reviews.ts)와 [랭킹 점수](backend/src/courses/scoring/ranking.ts)를 계산합니다. [거리 계산](backend/src/courses/scoring/distance.ts)은 주변 검색, 체크인 검증, 분산 보너스 판정에서 공유합니다. 경계값은 [점수 테스트](backend/test/course-scoring.test.mjs)에서 DB 없이 확인할 수 있습니다.
 
 ## 실행 방법
 
@@ -153,4 +153,7 @@ push와 PR마다 GitHub Actions([`ci.yml`](.github/workflows/ci.yml))가 아래 
 
 ## Team Retour
 
-전주를 걷고, 데이터로 검증하는 여행을 만듭니다.
+- 조이진은 앱·웹의 코스 탐색과 체크인 화면, 초기 NestJS 서버와 TourAPI 연동, 리뷰 가중치 설계와 Android 출시를 맡았습니다.
+- 팀원은 서버에서 위치와 이동 속도를 검증하고 방문 기록을 저장하는 API를 구현했습니다.
+
+[개발 과정과 기여 범위](https://zohijin-k.github.io/#tripick) · [점수 규칙 분리 PR](https://github.com/zohijin-k/Tripick/pull/7)
