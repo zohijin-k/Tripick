@@ -53,3 +53,18 @@ function isHanokCoreCourse(spots: { lat: number | null; lng: number | null }[]) 
   ).length;
   return inCore / withCoords.length > 0.5;
 }
+
+/**
+ * 랭킹 정렬: TRIPICK 점수 → 수행자 수 → 조회자 수 순으로 비교한다.
+ * 점수가 100점 상한에 함께 걸려 동점이 되면, 더 많이 걸어 보고 더 많이 찾아본 코스가 앞선다.
+ */
+export function compareRanking(
+  a: { tripickScore: { totalScore: number }; performers: number; viewerCount: number },
+  b: { tripickScore: { totalScore: number }; performers: number; viewerCount: number },
+): number {
+  return (
+    b.tripickScore.totalScore - a.tripickScore.totalScore ||
+    b.performers - a.performers ||
+    b.viewerCount - a.viewerCount
+  );
+}

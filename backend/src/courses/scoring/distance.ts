@@ -1,3 +1,5 @@
+export const CHECK_IN_RADIUS_M = 50;
+
 // 근처 검색, 체크인 검증, 코스 분산 점수가 같은 미터 단위 거리를 사용한다.
 export function distanceBetweenMeters(lat1: number, lng1: number, lat2: number, lng2: number) {
   const toRad = (value: number) => (value * Math.PI) / 180;
