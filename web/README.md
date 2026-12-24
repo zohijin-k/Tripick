@@ -275,7 +275,7 @@ TourAPI 인증키는 `backend/.env`의 `TOUR_API_KEY`에만 설정하세요. 웹
 
 | Name | Role |
 |------|------|
-| **조이진** | PM · Frontend · Planning · TourAPI · Git |
+| **조이진** | PM · Planning · Frontend · Backend · TourAPI |
 | **황선우** | Backend |
 | **위지우** | UI Design · Research |
 

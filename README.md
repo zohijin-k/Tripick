@@ -153,7 +153,7 @@ push와 PR마다 GitHub Actions([`ci.yml`](.github/workflows/ci.yml))가 아래 
 
 ## Team Retour
 
-- 조이진은 앱·웹의 코스 탐색과 체크인 화면, 초기 NestJS 서버와 TourAPI 연동, 리뷰 가중치 설계와 Android 출시를 맡았습니다.
-- 팀원은 서버에서 위치와 이동 속도를 검증하고 방문 기록을 저장하는 API를 구현했습니다.
+- 조이진: 서비스 기획, 앱·웹과 초기 서버 개발, 출품 후 서버 개선
+- 팀원: DB와 가입·코스·체크인 저장 API, 서버 배포, 앱 카카오맵 연동
 
 [개발 과정과 기여 범위](https://zohijin-k.github.io/#tripick) · [점수 규칙 분리 PR](https://github.com/zohijin-k/Tripick/pull/7)
